@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { Award, Compass, Lock, Snowflake } from "lucide-react";
+import { Award, Compass, History, Lock, Network, PenLine, Snowflake, TriangleAlert } from "lucide-react";
 import { getVerifiedUserId } from "@/lib/supabase/server";
 import { hasPremiumAccess } from "@/lib/premium";
 import { premiumEnabled } from "@/lib/features";
@@ -22,8 +22,8 @@ export const metadata: Metadata = {
   ...(premiumEnabled ? {} : { robots: PRIVATE_PAGE }),
 };
 
-// The paid toolkit, as listed in CLAUDE.md. `href` stays null until a feature
-// actually exists: each one lands in its own PR behind this same flag, and
+// The five features premium is actually built around. `href` stays null
+// until a feature exists: each lands in its own PR behind the same flag, and
 // flips to a real route when it does.
 const PREMIUM_FEATURES: {
   name: string;
@@ -39,16 +39,47 @@ const PREMIUM_FEATURES: {
     href: null,
   },
   {
-    name: "Streak-freeze tokens",
-    description: "Miss a day without losing the streak you have spent weeks building.",
-    icon: Snowflake,
+    name: "History timeline",
+    description:
+      "Pre-industrial Britain through to the present as one continuous timeline, rather than three separate topics you have to line up yourself.",
+    icon: History,
     href: null,
   },
   {
-    name: "Exclusive badges",
-    description: "Badges only available on the paid toolkit, shown on your profile and leaderboards.",
-    icon: Award,
+    name: "Models in depth",
+    description:
+      "Weiner, Vealey, Steiner, Hollander, catastrophe and drive theory - each one pulled apart properly, not reduced to a definition.",
+    icon: Network,
     href: null,
+  },
+  {
+    name: "Common mistakes",
+    description:
+      "The answers examiners mark down most, and what the mark scheme wanted instead.",
+    icon: TriangleAlert,
+    href: null,
+  },
+  {
+    name: "Answering each question type",
+    description:
+      "How to structure a 2-marker, an 8-marker and an extended response, against what AO1, AO2 and AO3 are actually asking for.",
+    icon: PenLine,
+    href: null,
+  },
+];
+
+// Perks rather than features: worth listing so people know they are included,
+// deliberately not given a card of their own alongside the five above.
+const PREMIUM_EXTRAS: { name: string; description: string; icon: typeof Compass }[] = [
+  {
+    name: "Streak-freeze tokens",
+    description: "Miss a day without losing the streak you have spent weeks building.",
+    icon: Snowflake,
+  },
+  {
+    name: "Exclusive badges",
+    description: "Badges only on the paid toolkit, shown on your profile and leaderboards.",
+    icon: Award,
   },
 ];
 
@@ -131,11 +162,37 @@ export default async function PremiumPage() {
         )}
       </section>
 
-      <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-3">
+      {/* Five across two rows at lg (3 + 2) rather than a 5-wide row, which
+          would leave each card too narrow to read at this text length. */}
+      <div className="mt-8 grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
         {PREMIUM_FEATURES.map((feature) => (
           <FeatureCard key={feature.name} feature={feature} />
         ))}
       </div>
+
+      {/* The two perks, deliberately a quieter row under the five: they are
+          included, but they are not what premium is for. */}
+      <section className="mt-8 rounded-xl border border-slate-200 bg-white/60 px-5 py-5 md:px-6">
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+          Also included
+        </h2>
+        <ul className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {PREMIUM_EXTRAS.map((extra) => {
+            const Icon = extra.icon;
+            return (
+              <li key={extra.name} className="flex items-start gap-3">
+                <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-amber-500">
+                  <Icon className="h-3.5 w-3.5 text-amber-900" />
+                </span>
+                <div>
+                  <p className="text-sm font-medium text-slate-900">{extra.name}</p>
+                  <p className="text-sm text-slate-600">{extra.description}</p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
       {!hasAccess && (
         <p className="mt-8 text-center text-sm text-slate-500">
