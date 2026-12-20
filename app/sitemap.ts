@@ -2,6 +2,7 @@ import type { MetadataRoute } from "next";
 import { getSubjects, getTopics, getPaperById, getSubtopicsByTopicId } from "@/lib/content";
 import { slugify } from "@/lib/slug";
 import { SITE_URL } from "@/lib/site";
+import { premiumEnabled } from "@/lib/features";
 
 /**
  * Built by walking the same content helpers the pages themselves use, so the
@@ -24,6 +25,11 @@ export default function sitemap(): MetadataRoute.Sitemap {
     "/terms",
     "/privacy",
   ];
+
+  // Only once premium is switched on for this environment. While it is off,
+  // /premium redirects to / (see middleware.ts), and listing a redirect in a
+  // sitemap is exactly the kind of thing Search Console complains about.
+  if (premiumEnabled) paths.push("/premium");
 
   // Note: the practice-questions hub route is `app/questions/[paperSlug]`, but
   // that param is resolved as a *subject* slug, not a paper slug.
