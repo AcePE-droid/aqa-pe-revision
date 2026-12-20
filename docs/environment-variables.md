@@ -61,6 +61,7 @@ The three unprefixed secrets (`SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`,
 | `RESEND_API_KEY` | Resend dashboard | To test the form | Yes |
 | `FEEDBACK_TO_EMAIL` | You choose it | To test the form | Yes |
 | `CRON_SECRET` | You generate it | Optional | Yes |
+| `NEXT_PUBLIC_PREMIUM_ENABLED` | You choose it | To see the section | Yes |
 
 ---
 
@@ -225,6 +226,48 @@ To test the route manually once it's set:
 curl -H "Authorization: Bearer $CRON_SECRET" \
   https://your-deployment-url/api/cron/recompute-leaderboard
 ```
+
+---
+
+## `NEXT_PUBLIC_PREMIUM_ENABLED`
+
+**What it is:** the launch switch for the premium section. Not a secret, and
+not the paywall.
+
+**What to set it to:** the string `true` to make premium exist in that
+environment, or anything else (including leaving it unset) to switch it off.
+
+| Vercel environment | Value while building | Value at launch |
+| --- | --- | --- |
+| Production | `false` | `true` |
+| Preview | `true` | `true` |
+| Development | `true` | `true` |
+
+Type **Config**, not Secret.
+
+That split is the whole point: every PR gets a preview URL with premium turned
+on, so you can walk through it, while acepe.co.uk shows nothing. Launch day is
+one value change plus a redeploy — env changes never reach a deployment that
+already exists.
+
+**Where it's consumed:**
+
+- `lib/features.ts` — parses it once, and everything else reads that constant.
+- `middleware.ts` — redirects `/premium*` to `/` while it's off. This is what
+  actually makes the section unreachable; the nav entry below is only
+  cosmetic.
+- `components/Header.tsx` — decides whether a "Premium" entry exists in the
+  desktop and mobile menus at all.
+
+**What breaks without it:** nothing. An unset variable reads as off, which is
+the safe direction — the section simply doesn't exist yet. The comparison is
+against the literal string `true`, so a typo or a blank value can never
+switch premium on by accident.
+
+**What it does _not_ do:** it never decides whether a given user may use a
+premium feature. That's `hasPremiumAccess()` in `lib/premium.ts`, which reads
+the `premium_access` table server-side under Row Level Security. This flag is
+temporary and gets deleted after launch; that check is permanent.
 
 ---
 

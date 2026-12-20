@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, X } from "lucide-react";
+import { Lock, Menu, X } from "lucide-react";
 import AuthStatus from "@/components/AuthStatus";
 import BrandLockup from "@/components/BrandLockup";
 import { useIncomingFriendRequestCount } from "@/lib/supabase/useIncomingFriendRequestCount";
+import { useHasPremiumAccess } from "@/lib/supabase/useHasPremiumAccess";
+import { premiumEnabled } from "@/lib/features";
 
 const navLinks = [
   { href: "/flashcards", label: "Flashcards" },
@@ -17,10 +19,18 @@ const navLinks = [
   { href: "/past-papers", label: "Past Papers" },
 ];
 
+// Appended to navLinks only once premium is switched on for this environment,
+// so while it is being built there is no "Premium" entry in either menu for a
+// student to notice. The flag decides whether the link exists at all; the
+// padlock below decides how it looks once it does.
+const PREMIUM_LINK = { href: "/premium", label: "Premium" };
+
 export default function Header() {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const pendingRequestCount = useIncomingFriendRequestCount();
+  const hasPremium = useHasPremiumAccess();
+  const links = premiumEnabled ? [...navLinks, PREMIUM_LINK] : navLinks;
 
   // Close the mobile menu whenever the route changes, so a back/forward
   // navigation (or a link that doesn't unmount Header) doesn't leave it open.
@@ -59,7 +69,7 @@ export default function Header() {
               the name button at its full capped width, there is still 66px
               between the logo and the first link. */}
           <nav className="hidden items-center gap-5 text-sm font-medium lg:flex">
-            {navLinks.map((link) => {
+            {links.map((link) => {
               const isActive = pathname.startsWith(link.href);
               return (
                 <Link
@@ -76,6 +86,9 @@ export default function Header() {
                     <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-xs font-semibold text-white">
                       {pendingRequestCount}
                     </span>
+                  )}
+                  {link.href === PREMIUM_LINK.href && !hasPremium && (
+                    <Lock className="h-3.5 w-3.5 text-amber-600" aria-label="Locked" />
                   )}
                 </Link>
               );
@@ -112,7 +125,7 @@ export default function Header() {
                 and 17px of white, so the header sat 17px too tall at every
                 width below lg. They belong on a wrapper the row can collapse. */}
             <div className="border-t border-slate-200 px-2 py-2 text-sm">
-              {navLinks.map((link) => {
+              {links.map((link) => {
                 const isActive = pathname.startsWith(link.href);
                 return (
                   <Link
@@ -130,6 +143,9 @@ export default function Header() {
                       <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-blue-600 px-1 text-xs font-semibold text-white">
                         {pendingRequestCount}
                       </span>
+                    )}
+                    {link.href === PREMIUM_LINK.href && !hasPremium && (
+                      <Lock className="h-4 w-4 text-amber-600" aria-label="Locked" />
                     )}
                   </Link>
                 );
