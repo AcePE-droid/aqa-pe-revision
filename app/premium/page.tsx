@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ComponentType } from "react";
 import type { Metadata } from "next";
 import {
+  ArrowRight,
   Award,
   Compass,
   History,
@@ -185,11 +186,16 @@ function ComingSoon({ className }: { className: string }) {
 // The anatomy explorer. Same size as the other four, but solid anatomy blue
 // where they are white, so the one feature that most clearly isn't "more
 // notes" still reads as the centrepiece.
+// The explorer's first stage exists, so for anyone who has premium this card
+// opens it. Everyone else still sees "Coming soon": the explorer page itself
+// redirects them back here, so a link would only bounce.
+const ANATOMY_EXPLORER_HREF = "/premium/anatomy-explorer";
+
 function FlagshipCard({ locked }: { locked: boolean }) {
-  return (
-    <div
-      className={`relative isolate flex flex-col overflow-hidden rounded-2xl p-6 shadow-sm ${ANATOMY.solidBg}`}
-    >
+  const shape = `relative isolate flex flex-col overflow-hidden rounded-2xl p-6 shadow-sm ${ANATOMY.solidBg}`;
+
+  const inner = (
+    <>
       {/* Oversized faint icon bleeding off the top-right - decoration only.
           The same size as the other cards now, so it stands out by colour
           and this compass rather than by taking up more of the grid. */}
@@ -207,8 +213,8 @@ function FlagshipCard({ locked }: { locked: boolean }) {
         {locked && <Lock className="h-4 w-4 text-white/70" aria-label="Locked" />}
       </div>
 
-      {/* mt-auto pushes the copy to the bottom of the tile when the grid makes
-          it taller than its content (lg's two rows). Elsewhere the card is
+      {/* mt-auto pushes the copy to the bottom of the tile when a taller
+          neighbour in the same grid row stretches it. Otherwise the card is
           only as tall as its content, so this is a no-op and pt-10 just keeps
           the text clear of the badge. */}
       <div className="mt-auto pt-10">
@@ -228,9 +234,26 @@ function FlagshipCard({ locked }: { locked: boolean }) {
           ))}
         </ul>
 
-        <ComingSoon className="text-white/70" />
+        {locked ? (
+          <ComingSoon className="text-white/70" />
+        ) : (
+          <p className="mt-auto inline-flex items-center gap-1.5 pt-4 text-sm font-semibold text-white">
+            Open the explorer <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </p>
+        )}
       </div>
-    </div>
+    </>
+  );
+
+  return locked ? (
+    <div className={shape}>{inner}</div>
+  ) : (
+    <Link
+      href={ANATOMY_EXPLORER_HREF}
+      className={`${shape} transition-[transform,box-shadow] duration-200 hover:shadow-lg motion-safe:hover:-translate-y-1`}
+    >
+      {inner}
+    </Link>
   );
 }
 
