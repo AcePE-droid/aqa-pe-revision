@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ComponentType } from "react";
 import type { Metadata } from "next";
 import {
   Award,
@@ -16,6 +17,12 @@ import { hasPremiumAccess } from "@/lib/premium";
 import { premiumEnabled } from "@/lib/features";
 import { subjectStyles } from "@/lib/subject-styles";
 import { pageMetadata, PRIVATE_PAGE, SPEC } from "@/lib/metadata";
+import {
+  CatastropheMotif,
+  MarkBracketsMotif,
+  MarkedScriptMotif,
+  TimelineMotif,
+} from "@/components/premium/FeatureMotifs";
 
 // Indexable only once premium is switched on for this environment. While the
 // flag is off the page redirects to / anyway (see middleware.ts), so no
@@ -47,6 +54,10 @@ type Accent = {
   onSolidIcon: string;
   /** Text for the small subject chip on each card. */
   label: string;
+  /** Colour of the header band's artwork on solidBg. Faint by design. */
+  motif: string;
+  /** Padlock colour on solidBg. */
+  lock: string;
 };
 
 const ANATOMY = subjectStyles["anatomy-physiology"];
@@ -54,25 +65,49 @@ const PSYCHOLOGY = subjectStyles["sports-psychology"];
 const SOCIETY = subjectStyles["sport-society-history"];
 
 const ACCENTS = {
-  anatomy: { solidBg: ANATOMY.solidBg, onSolidIcon: ANATOMY.onSolidIcon, label: "Anatomy & Physiology" },
+  anatomy: {
+    solidBg: ANATOMY.solidBg,
+    onSolidIcon: ANATOMY.onSolidIcon,
+    label: "Anatomy & Physiology",
+    motif: "text-white/25",
+    lock: "text-white/80",
+  },
   psychology: {
     solidBg: PSYCHOLOGY.solidBg,
     onSolidIcon: PSYCHOLOGY.onSolidIcon,
     label: "Sports Psychology",
+    motif: "text-slate-900/30",
+    lock: "text-slate-900/55",
   },
   society: {
     solidBg: SOCIETY.solidBg,
     onSolidIcon: SOCIETY.onSolidIcon,
     label: "Sport, Society & History",
+    motif: "text-slate-900/30",
+    lock: "text-slate-900/55",
   },
-  premium: { solidBg: "bg-amber-500", onSolidIcon: "text-amber-950", label: "Every subject" },
-  highlight: { solidBg: "bg-blue-600", onSolidIcon: "text-white", label: "Every subject" },
+  premium: {
+    solidBg: "bg-amber-500",
+    onSolidIcon: "text-amber-950",
+    label: "Every subject",
+    motif: "text-amber-950/30",
+    lock: "text-amber-950/60",
+  },
+  highlight: {
+    solidBg: "bg-blue-600",
+    onSolidIcon: "text-white",
+    label: "Every subject",
+    motif: "text-white/35",
+    lock: "text-white/80",
+  },
 } satisfies Record<string, Accent>;
 
 type Feature = {
   name: string;
   description: string;
   icon: typeof Compass;
+  /** Header-band artwork, from components/premium/FeatureMotifs.tsx. */
+  motif: ComponentType<{ className?: string }>;
   accent: Accent;
   /** Grid placement at md and lg. See the grid comment in the page body. */
   layout: string;
@@ -88,6 +123,7 @@ const FEATURES: Feature[] = [
     description:
       "Pre-industrial Britain through to the present as one continuous timeline, rather than three separate topics you have to line up yourself.",
     icon: History,
+    motif: TimelineMotif,
     accent: ACCENTS.society,
     layout: "",
     href: null,
@@ -97,6 +133,7 @@ const FEATURES: Feature[] = [
     description:
       "Weiner, Vealey, Steiner, Hollander, catastrophe and drive theory - each one pulled apart properly, not reduced to a definition.",
     icon: Network,
+    motif: CatastropheMotif,
     accent: ACCENTS.psychology,
     layout: "",
     href: null,
@@ -105,6 +142,7 @@ const FEATURES: Feature[] = [
     name: "Common mistakes",
     description: "The answers examiners mark down most, and what the mark scheme wanted instead.",
     icon: TriangleAlert,
+    motif: MarkedScriptMotif,
     accent: ACCENTS.premium,
     layout: "",
     href: null,
@@ -114,6 +152,7 @@ const FEATURES: Feature[] = [
     description:
       "How to structure a 2-marker, an 8-marker and an extended response, against what AO1, AO2 and AO3 are actually asking for.",
     icon: PenLine,
+    motif: MarkBracketsMotif,
     accent: ACCENTS.highlight,
     layout: "lg:col-span-2",
     href: null,
@@ -197,27 +236,40 @@ function FlagshipCard({ locked }: { locked: boolean }) {
 
 function FeatureCard({ feature, locked }: { feature: Feature; locked: boolean }) {
   const Icon = feature.icon;
+  const Motif = feature.motif;
 
   const inner = (
     <>
-      {/* Accent rule across the top edge, in the feature's subject colour. */}
-      <span aria-hidden="true" className={`absolute inset-x-0 top-0 h-1 ${feature.accent.solidBg}`} />
-
-      <div className="flex items-start justify-between gap-4">
-        <span className={`flex h-11 w-11 items-center justify-center rounded-xl ${feature.accent.solidBg}`}>
-          <Icon className={`h-5 w-5 ${feature.accent.onSolidIcon}`} aria-hidden="true" />
-        </span>
-        {locked && <Lock className="h-4 w-4 text-slate-400" aria-label="Locked" />}
+      {/* Header band in the feature's solid accent, carrying its artwork -
+          the same move as the flagship's compass, at the scale of a small
+          card. */}
+      <div className={`relative h-28 overflow-hidden ${feature.accent.solidBg}`}>
+        <Motif className={`absolute inset-0 h-full w-full ${feature.accent.motif}`} />
+        {locked && (
+          <Lock className={`absolute right-4 top-4 h-4 w-4 ${feature.accent.lock}`} aria-label="Locked" />
+        )}
       </div>
 
-      <p className="mt-5 text-xs font-medium uppercase tracking-wide text-slate-500">{feature.accent.label}</p>
-      <h3 className="mt-1 font-serif text-lg font-semibold tracking-tight text-slate-900">{feature.name}</h3>
-      <p className="mt-2 text-sm leading-6 text-slate-600">{feature.description}</p>
-      {!feature.href && <ComingSoon className="text-amber-700" />}
+      <div className="flex flex-1 flex-col px-6 pb-6">
+        {/* Overlaps the band's bottom edge, with a white ring to cut it out
+            of a band the same colour as itself. `relative` is load-bearing:
+            the band is positioned, so without it the band paints over the
+            top half of this tile. */}
+        <span
+          className={`relative -mt-6 flex h-12 w-12 items-center justify-center rounded-xl ring-4 ring-white ${feature.accent.solidBg}`}
+        >
+          <Icon className={`h-5 w-5 ${feature.accent.onSolidIcon}`} aria-hidden="true" />
+        </span>
+
+        <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-500">{feature.accent.label}</p>
+        <h3 className="mt-1 font-serif text-lg font-semibold tracking-tight text-slate-900">{feature.name}</h3>
+        <p className="mt-2 text-sm leading-6 text-slate-600">{feature.description}</p>
+        {!feature.href && <ComingSoon className="text-amber-700" />}
+      </div>
     </>
   );
 
-  const shape = `relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white p-6 ${feature.layout}`;
+  const shape = `relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm ${feature.layout}`;
 
   // Only real links lift on hover. A card that moves under the cursor and then
   // does nothing reads as a broken page rather than an unfinished one, so the
