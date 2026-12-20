@@ -26,6 +26,14 @@ alter table public.premium_access enable row level security;
 -- policy for `authenticated`: a student must never be able to grant
 -- themselves premium. Rows are written by the service role (the Supabase
 -- dashboard, or the Stripe webhook later), which bypasses RLS.
+-- Dropped first so the whole file can be run twice without erroring. Every
+-- other statement here is already safe to re-run (`if not exists`, `enable
+-- row level security`, `grant`), but `create policy` is not, and this
+-- migration is applied by hand in the SQL Editor as well as by `db push`.
+-- Without this, the second run stops here and any later migration in the
+-- same push never gets applied.
+drop policy if exists "Users can see their own premium access" on public.premium_access;
+
 create policy "Users can see their own premium access"
   on public.premium_access for select to authenticated
   using (auth.uid() = user_id);
