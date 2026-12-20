@@ -3,21 +3,23 @@ import type { Metadata } from "next";
 import { Award, Compass, Lock, Snowflake } from "lucide-react";
 import { getVerifiedUserId } from "@/lib/supabase/server";
 import { hasPremiumAccess } from "@/lib/premium";
+import { premiumEnabled } from "@/lib/features";
 import { CARD_BASE_CLASSES, CARD_BORDER_DEFAULT } from "@/lib/styles";
 import { pageMetadata, PRIVATE_PAGE, SPEC } from "@/lib/metadata";
 
-// Kept out of the index for now. While NEXT_PUBLIC_PREMIUM_ENABLED is off in
-// Production this page redirects to / anyway (see middleware.ts), so no
+// Indexable only once premium is switched on for this environment. While the
+// flag is off the page redirects to / anyway (see middleware.ts), so no
 // crawler can reach it - this is the second lock, same reasoning as the
-// per-student pages. At launch, drop the `robots` line so the upsell page can
-// be found in search, and add "/premium" to app/sitemap.ts.
+// per-student pages. Tying it to the flag rather than hard-coding noindex
+// means launch is still just the one environment variable: this page and the
+// sitemap entry in app/sitemap.ts both follow it, with nothing to remember.
 export const metadata: Metadata = {
   ...pageMetadata({
     title: "Premium",
     description: `Premium revision tools for ${SPEC}.`,
     path: "/premium",
   }),
-  robots: PRIVATE_PAGE,
+  ...(premiumEnabled ? {} : { robots: PRIVATE_PAGE }),
 };
 
 // The paid toolkit, as listed in CLAUDE.md. `href` stays null until a feature
