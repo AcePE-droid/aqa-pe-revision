@@ -54,10 +54,10 @@ type Accent = {
   onSolidIcon: string;
   /** Text for the small subject chip on each card. */
   label: string;
-  /** Colour of the header band's artwork on solidBg. Faint by design. */
+  /** Start of the header's wash of colour, which fades to the white card. */
+  fade: string;
+  /** Colour of the header artwork, drawn over that fade. */
   motif: string;
-  /** Padlock colour on solidBg. */
-  lock: string;
 };
 
 const ANATOMY = subjectStyles["anatomy-physiology"];
@@ -69,36 +69,36 @@ const ACCENTS = {
     solidBg: ANATOMY.solidBg,
     onSolidIcon: ANATOMY.onSolidIcon,
     label: "Anatomy & Physiology",
-    motif: "text-white/25",
-    lock: "text-white/80",
+    fade: "from-subject-anatomy/20",
+    motif: "text-subject-anatomy/60",
   },
   psychology: {
     solidBg: PSYCHOLOGY.solidBg,
     onSolidIcon: PSYCHOLOGY.onSolidIcon,
     label: "Sports Psychology",
-    motif: "text-slate-900/30",
-    lock: "text-slate-900/55",
+    fade: "from-subject-psychology/35",
+    motif: "text-subject-psychology",
   },
   society: {
     solidBg: SOCIETY.solidBg,
     onSolidIcon: SOCIETY.onSolidIcon,
     label: "Sport, Society & History",
-    motif: "text-slate-900/30",
-    lock: "text-slate-900/55",
+    fade: "from-subject-society/25",
+    motif: "text-subject-society/80",
   },
   premium: {
     solidBg: "bg-amber-500",
     onSolidIcon: "text-amber-950",
     label: "Every subject",
-    motif: "text-amber-950/30",
-    lock: "text-amber-950/60",
+    fade: "from-amber-400/25",
+    motif: "text-amber-500/80",
   },
   highlight: {
     solidBg: "bg-blue-600",
     onSolidIcon: "text-white",
     label: "Every subject",
-    motif: "text-white/35",
-    lock: "text-white/80",
+    fade: "from-blue-600/15",
+    motif: "text-blue-600/60",
   },
 } satisfies Record<string, Accent>;
 
@@ -154,7 +154,7 @@ const FEATURES: Feature[] = [
     icon: PenLine,
     motif: MarkBracketsMotif,
     accent: ACCENTS.highlight,
-    layout: "lg:col-span-2",
+    layout: "md:col-span-2",
     href: null,
   },
 ];
@@ -182,20 +182,20 @@ function ComingSoon({ className }: { className: string }) {
   return <p className={`mt-auto pt-4 text-xs font-semibold uppercase tracking-wide ${className}`}>Coming soon</p>;
 }
 
-// The anatomy explorer, given the big tile. Solid anatomy blue, so the one
-// feature that most clearly isn't "more notes" reads as the centrepiece.
+// The anatomy explorer. Same size as the other four, but solid anatomy blue
+// where they are white, so the one feature that most clearly isn't "more
+// notes" still reads as the centrepiece.
 function FlagshipCard({ locked }: { locked: boolean }) {
   return (
     <div
-      className={`relative isolate flex flex-col overflow-hidden rounded-2xl p-6 md:col-span-2 md:p-8 lg:row-span-2 ${ANATOMY.solidBg}`}
+      className={`relative isolate flex flex-col overflow-hidden rounded-2xl p-6 shadow-sm ${ANATOMY.solidBg}`}
     >
-      {/* Oversized faint icon filling the top-right - decoration only. At lg
-          this card is two rows tall, and with the text anchored to the bottom
-          (below) the artwork is what occupies the height, so it reads as a
-          poster rather than a card with a hole in the middle. */}
+      {/* Oversized faint icon bleeding off the top-right - decoration only.
+          The same size as the other cards now, so it stands out by colour
+          and this compass rather than by taking up more of the grid. */}
       <Compass
         aria-hidden="true"
-        className="pointer-events-none absolute -right-14 -top-14 -z-10 h-64 w-64 text-white/10 md:h-80 md:w-80 lg:-right-10 lg:-top-6 lg:h-[26rem] lg:w-[26rem]"
+        className="pointer-events-none absolute -right-12 -top-12 -z-10 h-52 w-52 text-white/10"
         strokeWidth={1.25}
       />
 
@@ -212,7 +212,7 @@ function FlagshipCard({ locked }: { locked: boolean }) {
           only as tall as its content, so this is a no-op and pt-10 just keeps
           the text clear of the badge. */}
       <div className="mt-auto pt-10">
-        <h3 className="font-serif text-2xl font-semibold tracking-tight text-white md:text-3xl lg:text-4xl">
+        <h3 className="font-serif text-2xl font-semibold tracking-tight text-white">
           Anatomy explorer
         </h3>
         <p className={`mt-3 max-w-md text-base leading-7 ${ANATOMY.onSolidSubtext}`}>
@@ -240,28 +240,21 @@ function FeatureCard({ feature, locked }: { feature: Feature; locked: boolean })
 
   const inner = (
     <>
-      {/* Header band in the feature's solid accent, carrying its artwork -
-          the same move as the flagship's compass, at the scale of a small
-          card. */}
-      <div className={`relative h-28 overflow-hidden ${feature.accent.solidBg}`}>
+      {/* Header: a wash of the feature's colour fading down into the white
+          card, so there's no hard edge between header and body, with the
+          artwork drawn over it in thin lines. */}
+      <div className={`relative h-24 bg-gradient-to-b to-white ${feature.accent.fade}`}>
         <Motif className={`absolute inset-0 h-full w-full ${feature.accent.motif}`} />
-        {locked && (
-          <Lock className={`absolute right-4 top-4 h-4 w-4 ${feature.accent.lock}`} aria-label="Locked" />
-        )}
-      </div>
-
-      <div className="flex flex-1 flex-col px-6 pb-6">
-        {/* Overlaps the band's bottom edge, with a white ring to cut it out
-            of a band the same colour as itself. `relative` is load-bearing:
-            the band is positioned, so without it the band paints over the
-            top half of this tile. */}
+        {locked && <Lock className="absolute right-4 top-4 h-4 w-4 text-slate-400" aria-label="Locked" />}
         <span
-          className={`relative -mt-6 flex h-12 w-12 items-center justify-center rounded-xl ring-4 ring-white ${feature.accent.solidBg}`}
+          className={`absolute bottom-0 left-6 flex h-11 w-11 items-center justify-center rounded-xl shadow-sm ${feature.accent.solidBg}`}
         >
           <Icon className={`h-5 w-5 ${feature.accent.onSolidIcon}`} aria-hidden="true" />
         </span>
+      </div>
 
-        <p className="mt-4 text-xs font-medium uppercase tracking-wide text-slate-500">{feature.accent.label}</p>
+      <div className="flex flex-1 flex-col px-6 pb-6 pt-4">
+        <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{feature.accent.label}</p>
         <h3 className="mt-1 font-serif text-lg font-semibold tracking-tight text-slate-900">{feature.name}</h3>
         <p className="mt-2 text-sm leading-6 text-slate-600">{feature.description}</p>
         {!feature.href && <ComingSoon className="text-amber-700" />}
@@ -380,11 +373,10 @@ export default async function PremiumPage() {
         )}
       </section>
 
-      {/* Bento grid. lg is three columns: the flagship takes a 2x2 block on
-          the left, History and Models stack beside it, and Mistakes plus the
-          wide Question-types card fill the bottom row - nine cells, no gaps.
-          md is two columns with the flagship spanning both, then two pairs.
-          Below md everything is one column in reading order. */}
+      {/* Every card the same size. lg: the flagship, History and Models
+          across the top, then Mistakes and a double-width Question-types card
+          - six cells, no gaps. md: two pairs, then Question-types across the
+          full width. Below md, one column in reading order. */}
       <div className="mt-8 grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-3">
         <FlagshipCard locked={!hasAccess} />
         {FEATURES.map((feature) => (

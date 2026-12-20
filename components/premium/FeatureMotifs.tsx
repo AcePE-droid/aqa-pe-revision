@@ -1,13 +1,14 @@
-// Decorative artwork for the header band of each premium feature card - the
+// Decorative artwork for the header of each premium feature card - the
 // smaller cards' equivalent of the oversized compass on the anatomy explorer.
 // Each one is drawn from something the feature is actually about rather than
-// being a bigger copy of its icon.
+// being a bigger copy of its icon, and kept deliberately sparse: thin lines,
+// no text labels, nothing that competes with the card's own copy.
 //
 // All decoration: aria-hidden, and drawn in currentColor so the card sets the
 // colour and opacity through a single text-* class. `xMaxYMid meet` keeps the
-// artwork pinned to the right of the band and scales it down on narrow cards
-// rather than cropping it, which leaves the bottom-left clear for the icon
-// tile that overlaps the band's lower edge.
+// artwork pinned to the right of the header and scales it down on narrow
+// cards rather than cropping it, which leaves the left clear for the icon
+// tile.
 
 type MotifProps = { className?: string };
 
@@ -20,81 +21,41 @@ const SVG_PROPS = {
   preserveAspectRatio: "xMaxYMid meet",
 } as const;
 
-// The boundaries of the three Sport & Society subtopics: Pre-Industrial
-// Britain (pre-1780), Industrial & Post-Industrial Britain (1780-1900) and
-// Post World War II to Present (1950-present). Evenly spaced rather than to
-// scale, because to scale would put 1900 and 1950 on top of each other.
-const TIMELINE_STOPS = [
-  { x: 110, label: "1780" },
-  { x: 170, label: "1900" },
-  { x: 230, label: "1950" },
-  { x: 285, label: "Today" },
-];
-
+// A timeline: a dotted lead-in for everything before the spec starts, three
+// stops, and a larger ringed stop for the present day. The three stops stand
+// for the Sport & Society periods (pre-1780, 1780-1900, 1950-present), left
+// unlabelled so the shape carries it.
 export function TimelineMotif({ className }: MotifProps) {
   return (
-    <svg viewBox="0 0 320 112" className={className} {...SVG_PROPS}>
-      {/* Dotted lead-in: history before the first date on the spec. */}
-      <line x1="70" y1="74" x2="100" y2="74" strokeWidth="2" strokeDasharray="2 6" />
-      <line x1="100" y1="74" x2="304" y2="74" strokeWidth="2" />
-      {TIMELINE_STOPS.map((stop) => (
-        <g key={stop.label}>
-          <circle cx={stop.x} cy="74" r="5" fill="currentColor" stroke="none" />
-          <text
-            x={stop.x}
-            y="56"
-            textAnchor="middle"
-            fontSize="13"
-            fontWeight="600"
-            fill="currentColor"
-            stroke="none"
-          >
-            {stop.label}
-          </text>
-        </g>
+    <svg viewBox="0 0 320 96" className={className} {...SVG_PROPS}>
+      <line x1="96" y1="50" x2="124" y2="50" strokeWidth="1.5" strokeDasharray="1.5 5" />
+      <line x1="124" y1="50" x2="286" y2="50" strokeWidth="1.5" />
+      {[136, 188, 240].map((x) => (
+        <circle key={x} cx={x} cy="50" r="3.5" fill="currentColor" stroke="none" />
       ))}
+      <circle cx="294" cy="50" r="8" strokeWidth="1.5" />
+      <circle cx="294" cy="50" r="3.5" fill="currentColor" stroke="none" />
     </svg>
   );
 }
 
-// Catastrophe theory: performance climbs with arousal, then collapses
-// suddenly rather than tailing off - one of the models the card names.
+// Catastrophe theory, reduced to its curve: performance climbs with arousal,
+// then collapses suddenly rather than tailing off.
 export function CatastropheMotif({ className }: MotifProps) {
   return (
-    <svg viewBox="0 0 320 112" className={className} {...SVG_PROPS}>
-      <path d="M96 14 V92 H304" strokeWidth="2" />
-      <path d="M96 86 C150 84 196 34 228 22 L236 80 C252 85 280 86 300 86" strokeWidth="3" />
-      <circle cx="228" cy="22" r="4" fill="currentColor" stroke="none" />
-      <text x="304" y="106" textAnchor="end" fontSize="11" fontWeight="600" fill="currentColor" stroke="none">
-        Arousal
-      </text>
-      <text
-        transform="translate(84 53) rotate(-90)"
-        textAnchor="middle"
-        fontSize="11"
-        fontWeight="600"
-        fill="currentColor"
-        stroke="none"
-      >
-        Performance
-      </text>
+    <svg viewBox="0 0 320 96" className={className} {...SVG_PROPS}>
+      <path d="M110 78 C170 76 214 30 246 22 L254 72 C268 76 290 77 306 77" strokeWidth="2" />
+      <circle cx="246" cy="22" r="3.5" fill="currentColor" stroke="none" />
     </svg>
   );
 }
 
-// A marked script: lines of an answer, with an examiner's cross, a ringed
-// phrase and a tick.
+// A tick and a cross: what the mark scheme wanted, and what got marked down.
 export function MarkedScriptMotif({ className }: MotifProps) {
   return (
-    <svg viewBox="0 0 320 112" className={className} {...SVG_PROPS}>
-      {/* The answer itself, fainter than the marking on top of it. */}
-      <path d="M110 26 H250 M110 46 H214 M110 66 H236 M110 86 H172" strokeWidth="5" opacity="0.55" />
-      {/* Ring round the end of the second line. */}
-      <ellipse cx="186" cy="46" rx="32" ry="11" strokeWidth="2.5" />
-      {/* Cross after the third. */}
-      <path d="M250 57 L268 75 M268 57 L250 75" strokeWidth="4" />
-      {/* Tick after the last. */}
-      <path d="M182 86 L190 94 L206 76" strokeWidth="4" />
+    <svg viewBox="0 0 320 96" className={className} {...SVG_PROPS}>
+      <path d="M206 52 L218 64 L240 38" strokeWidth="2.25" />
+      <path d="M262 40 L284 62 M284 40 L262 62" strokeWidth="2.25" />
     </svg>
   );
 }
@@ -104,24 +65,12 @@ export function MarkedScriptMotif({ className }: MotifProps) {
 // actually uses, matching the card's description.
 export function MarkBracketsMotif({ className }: MotifProps) {
   return (
-    <svg viewBox="0 0 440 112" className={className} {...SVG_PROPS}>
-      <g fill="currentColor" stroke="none" fontSize="38" fontWeight="600" textAnchor="middle" className="font-serif">
-        <text x="190" y="72">[2]</text>
-        <text x="280" y="72">[8]</text>
-        <text x="380" y="72">[15]</text>
+    <svg viewBox="0 0 440 96" className={className} {...SVG_PROPS}>
+      <g fill="currentColor" stroke="none" fontSize="34" textAnchor="middle" className="font-serif">
+        <text x="176" y="66">[2]</text>
+        <text x="262" y="66">[8]</text>
+        <text x="352" y="66">[15]</text>
       </g>
-      <text
-        x="285"
-        y="100"
-        textAnchor="middle"
-        fontSize="12"
-        fontWeight="600"
-        letterSpacing="3"
-        fill="currentColor"
-        stroke="none"
-      >
-        AO1 · AO2 · AO3
-      </text>
     </svg>
   );
 }
