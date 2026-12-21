@@ -32,6 +32,7 @@ from mathutils.bvhtree import BVHTree  # noqa: E402
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_DIR = os.path.join(REPO, "public", "premium", "anatomy")
 LANDMARKS_OUT = os.path.join(REPO, "components", "premium", "anatomy", "landmarks.json")
+JOINT_CENTRES_OUT = os.path.join(REPO, "components", "premium", "anatomy", "joint-centres.json")
 
 # Output node name -> the Z-Anatomy meshes merged into it.
 #
@@ -211,6 +212,60 @@ def find_landmarks(depsgraph):
     return found
 
 
+# Where the explorer puts each joint's marker. Joint id -> the two Z-Anatomy
+# bones that meet there (the main pair; the radius at the elbow and the fibula
+# at the ankle sit beside these). components/premium/anatomy/joints.ts holds
+# the facts about each joint; this only places it.
+JOINT_BONES = {
+    "shoulder": ("Humerus", "Scapula"),
+    "elbow": ("Humerus", "Ulna"),
+    "hip": ("Femur", "Hip bone"),
+    "knee": ("Femur", "Tibia"),
+    "ankle": ("Talus", "Tibia"),
+}
+# A joint's centre is the middle of the zone where its two bones come close:
+# every vertex of either bone within CONTACT of the other's surface, averaged.
+# The gap between bones varies (the model has no cartilage), so CONTACT starts
+# tight and widens until enough points are found.
+CONTACT_START = 0.003  # metres
+CONTACT_MAX = 0.025
+CONTACT_MIN_POINTS = 12
+
+
+def world_vertices(obj, depsgraph):
+    evaluated = obj.evaluated_get(depsgraph)
+    mesh = evaluated.to_mesh()
+    points = [obj.matrix_world @ v.co for v in mesh.vertices]
+    evaluated.to_mesh_clear()
+    return points
+
+
+def joint_centre(name_a, name_b, depsgraph):
+    a, b = bpy.data.objects[name_a], bpy.data.objects[name_b]
+    tree_a, tree_b = surface(a, depsgraph), surface(b, depsgraph)
+    verts_a, verts_b = world_vertices(a, depsgraph), world_vertices(b, depsgraph)
+    contact = CONTACT_START
+    while contact <= CONTACT_MAX:
+        near = [v for v in verts_a if tree_b.find_nearest(v, contact)[0] is not None]
+        near += [v for v in verts_b if tree_a.find_nearest(v, contact)[0] is not None]
+        if len(near) >= CONTACT_MIN_POINTS:
+            centre = sum(near, near[0] * 0) / len(near)
+            return centre, contact, len(near)
+        contact *= 1.5
+    raise SystemExit(f"{name_a} and {name_b} never come within {CONTACT_MAX * 1000:.0f} mm of each other")
+
+
+def find_joint_centres(depsgraph):
+    found = {}
+    for joint, (a, b) in JOINT_BONES.items():
+        for side in SIDES:
+            centre, contact, count = joint_centre(f"{a}.{side}", f"{b}.{side}", depsgraph)
+            # Blender is Z-up and the GLB is exported Y-up: (x, y, z) -> (x, z, -y).
+            found[f"{joint}_{side}"] = [round(centre.x, 5), round(centre.z, 5), round(-centre.y, 5)]
+            print(f"  joint {joint}_{side}: {count} contact points within {contact * 1000:.1f} mm")
+    return found
+
+
 def bake(obj, depsgraph):
     """The object's final geometry with modifiers applied, in world space."""
     mesh = bpy.data.meshes.new_from_object(obj.evaluated_get(depsgraph), depsgraph=depsgraph)
@@ -266,6 +321,12 @@ def main():
         json.dump(landmarks, f, indent=2, sort_keys=True)
         f.write("\n")
     print(f"wrote {os.path.relpath(LANDMARKS_OUT, REPO)}  ({len(landmarks)} points)")
+
+    centres = find_joint_centres(depsgraph)
+    with open(JOINT_CENTRES_OUT, "w", encoding="utf-8") as f:
+        json.dump(centres, f, indent=2, sort_keys=True)
+        f.write("\n")
+    print(f"wrote {os.path.relpath(JOINT_CENTRES_OUT, REPO)}  ({len(centres)} points)")
 
     for layer, nodes in STRUCTURES.items():
         collection = bpy.data.collections.new(f"export_{layer}")

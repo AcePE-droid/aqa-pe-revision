@@ -7,6 +7,8 @@
 //
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
+import { JOINTS, type JointId } from "./joints";
+
 export type Side = "l" | "r";
 
 export const BONES = {
@@ -77,11 +79,13 @@ export const REGIONS: { name: string; bones: BoneId[] }[] = (() => {
 })();
 
 /**
- * A selected structure. `side` is null when both sides are meant. With
- * `landmark`, the selection is that named part of the bone rather than the
- * whole bone.
+ * What's selected: a bone, or a joint. `side` is null when both sides are
+ * meant. A bone selection with `landmark` means that named part of the bone
+ * (the ischium) rather than the whole bone.
  */
-export type Selection = { id: BoneId; side: Side | null; landmark?: LandmarkId };
+export type BoneSelection = { kind: "bone"; id: BoneId; side: Side | null; landmark?: LandmarkId };
+export type JointSelection = { kind: "joint"; id: JointId; side: Side | null };
+export type Selection = BoneSelection | JointSelection;
 
 /** Splits a node name like "hip-bone_l" into its structure and side. */
 export function parseNodeName(node: string): { id: BoneId; side: Side | null } | null {
@@ -93,11 +97,16 @@ export function parseNodeName(node: string): { id: BoneId; side: Side | null } |
 
 /**
  * "Left femur", "Femur" when both sides are meant, "Sacrum" for midline
- * bones. Names with a bracketed qualifier keep it at the end:
- * "Left phalanges (hand)".
+ * bones, "Left knee joint" for joints. Names with a bracketed qualifier keep
+ * it at the end: "Left phalanges (hand)".
  */
 export function selectionLabel(sel: Selection): string {
-  const name = sel.landmark ? LANDMARKS[sel.landmark].name : BONES[sel.id].name;
+  const name =
+    sel.kind === "joint"
+      ? `${JOINTS[sel.id].name} joint`
+      : sel.landmark
+        ? LANDMARKS[sel.landmark].name
+        : BONES[sel.id].name;
   if (sel.side === null) return name;
   const lower = name.charAt(0).toLowerCase() + name.slice(1);
   return `${sel.side === "l" ? "Left" : "Right"} ${lower}`;
