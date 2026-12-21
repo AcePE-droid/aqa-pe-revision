@@ -58,9 +58,9 @@ bought from Z-Anatomy.
   metatarsals and the phalanges of each hand and foot.
 - Muscles merged into the groups the specification uses, per side: the
   biceps and triceps heads, the pectoralis major's parts, the iliacus and
-  psoas major (iliopsoas), the three adductors, the four quadriceps, the
-  four hamstrings and both heads of the gastrocnemius. The deltoid stays
-  split into its anterior, middle and posterior parts.
+  psoas major (iliopsoas), the adductor magnus and minimus, the four
+  quadriceps, the four hamstrings and both heads of the gastrocnemius. The
+  deltoid stays split into its anterior, middle and posterior parts.
 - Every other muscle merged into one non-clickable mesh, and the tendons,
   aponeuroses and retinacula into another, each decimated to about a quarter
   of its vertices.

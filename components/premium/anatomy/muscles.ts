@@ -2,21 +2,26 @@
 // tools/anatomy/build.py writes into public/premium/anatomy/muscles.glb
 // ("<id>_l" / "<id>_r").
 //
-// Only the muscles the musculoskeletal notes name as agonists and
-// antagonists at the five spec joints. A group the notes treat as one
-// (quadriceps, hamstrings, adductors, pectorals) is one structure here too.
+// The muscles the musculoskeletal notes name as agonists and antagonists at
+// the five spec joints, plus the pectoralis minor and soleus, which the
+// course's muscle diagram labels too (they aren't in any of the notes'
+// pairs). A group the notes treat as one (quadriceps, hamstrings, iliopsoas)
+// is one structure here too; the adductors are split into longus, brevis
+// and magnus, as the diagram labels them. The notes' "pectorals" is the
+// pectoralis major.
 //
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
 import { JOINTS, JOINT_IDS, type JointId } from "./joints";
 
 export const MUSCLES = {
-  "anterior-deltoid": { name: "Anterior deltoid", region: "Shoulder" },
-  "middle-deltoid": { name: "Middle deltoid", region: "Shoulder" },
-  "posterior-deltoid": { name: "Posterior deltoid", region: "Shoulder" },
-  supraspinatus: { name: "Supraspinatus", region: "Shoulder" },
-  "latissimus-dorsi": { name: "Latissimus dorsi", region: "Shoulder" },
-  pectorals: { name: "Pectorals", region: "Shoulder" },
+  "anterior-deltoid": { name: "Anterior deltoid", region: "Shoulder and chest" },
+  "middle-deltoid": { name: "Middle deltoid", region: "Shoulder and chest" },
+  "posterior-deltoid": { name: "Posterior deltoid", region: "Shoulder and chest" },
+  supraspinatus: { name: "Supraspinatus", region: "Shoulder and chest" },
+  "latissimus-dorsi": { name: "Latissimus dorsi", region: "Shoulder and chest" },
+  "pectoralis-major": { name: "Pectoralis major", region: "Shoulder and chest" },
+  "pectoralis-minor": { name: "Pectoralis minor", region: "Shoulder and chest" },
   biceps: { name: "Biceps", region: "Arm" },
   triceps: { name: "Triceps", region: "Arm" },
   iliopsoas: { name: "Iliopsoas", region: "Hip" },
@@ -24,10 +29,13 @@ export const MUSCLES = {
   "gluteus-medius": { name: "Gluteus medius", region: "Hip" },
   "gluteus-minimus": { name: "Gluteus minimus", region: "Hip" },
   "tensor-fascia-latae": { name: "Tensor fascia latae", region: "Hip" },
-  adductors: { name: "Adductors", region: "Hip" },
+  "adductor-longus": { name: "Adductor longus", region: "Hip" },
+  "adductor-brevis": { name: "Adductor brevis", region: "Hip" },
+  "adductor-magnus": { name: "Adductor magnus", region: "Hip" },
   quadriceps: { name: "Quadriceps", region: "Thigh" },
   hamstrings: { name: "Hamstrings", region: "Thigh" },
   gastrocnemius: { name: "Gastrocnemius", region: "Lower leg" },
+  soleus: { name: "Soleus", region: "Lower leg" },
   "tibialis-anterior": { name: "Tibialis anterior", region: "Lower leg" },
 } as const;
 

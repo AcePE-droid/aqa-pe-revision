@@ -52,6 +52,10 @@ const TENDON = "#ebe3d5";
 // matching bg-amber-500 and bg-blue-600.
 const SELECTED = "#f59e0b"; // amber-500, premium's accent
 const ANTAGONIST = "#736aec";
+// How strongly a lit muscle shows through whatever covers it, so a deep one
+// (gluteus minimus under gluteus medius, supraspinatus under the trapezius)
+// or one on the far side of the body can still be seen.
+const XRAY_OPACITY = 0.45;
 // A landmark's bone gets only a pale tint: lighting all of the hip bone up in
 // full amber for "Ischium" would say the whole bone is the ischium.
 const SOFT_BONE = "#f3dcae";
@@ -101,14 +105,16 @@ function jointSelected(id: JointId, side: Side, sel: Selection | null): boolean 
 }
 
 const LAYERS = {
-  skeleton: { url: SKELETON_URL, base: () => BONE, hover: BONE_HOVER, roughness: 0.7 },
-  muscles: { url: MUSCLES_URL, base: () => MUSCLE, hover: MUSCLE_HOVER, roughness: 0.55 },
+  skeleton: { url: SKELETON_URL, base: () => BONE, hover: BONE_HOVER, roughness: 0.7, xray: false },
+  // xray: a lit muscle also shows through what's in front of it.
+  muscles: { url: MUSCLES_URL, base: () => MUSCLE, hover: MUSCLE_HOVER, roughness: 0.55, xray: true },
   // Two meshes: "body-tendons" (tendons, aponeuroses) and "body-muscles".
   body: {
     url: BODY_URL,
     base: (node: string) => (node === "body-tendons" ? TENDON : MUSCLE),
     hover: MUSCLE_HOVER,
     roughness: 0.55,
+    xray: false,
   },
 } as const;
 
@@ -129,7 +135,7 @@ function Layer({
   interactive?: boolean;
   onLoaded?: () => void;
 }) {
-  const { url, base, hover, roughness } = LAYERS[layer];
+  const { url, base, hover, roughness, xray } = LAYERS[layer];
   const { scene } = useGLTF(url, DRACO, MESHOPT);
   const [hovered, setHovered] = useState<string | null>(null);
 
@@ -147,6 +153,42 @@ function Layer({
     return found;
   }, [scene, base, roughness]);
 
+  // For an xray layer, a see-through copy of each mesh drawn after everything
+  // else and ignoring depth, shown only while the mesh is lit: where the
+  // muscle is in plain view it just sits on top of the same colour, and
+  // where it's covered it shows through as a glow. It shares the mesh's
+  // geometry, so it costs no extra download.
+  const overlays = useMemo(() => {
+    const made = new Map<THREE.Mesh, THREE.Mesh>();
+    if (!xray) return made;
+    for (const mesh of meshes) {
+      const overlay = new THREE.Mesh(
+        mesh.geometry,
+        new THREE.MeshStandardMaterial({
+          roughness,
+          metalness: 0,
+          transparent: true,
+          opacity: XRAY_OPACITY,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      overlay.renderOrder = 10;
+      overlay.visible = false;
+      overlay.raycast = () => {}; // clicks go to the real mesh
+      mesh.add(overlay);
+      made.set(mesh, overlay);
+    }
+    return made;
+  }, [meshes, xray, roughness]);
+
+  useEffect(
+    () => () => {
+      for (const [mesh, overlay] of overlays) mesh.remove(overlay);
+    },
+    [overlays],
+  );
+
   useEffect(() => {
     for (const mesh of meshes) {
       const material = mesh.material as THREE.MeshStandardMaterial;
@@ -156,8 +198,17 @@ function Layer({
       material.color.set(lit ?? (tint === "soft" ? SOFT_BONE : hovering ? hover : base(mesh.name)));
       material.emissive.set(lit ?? "#000000");
       material.emissiveIntensity = lit ? 0.25 : 0;
+
+      const overlay = overlays.get(mesh);
+      if (overlay) {
+        overlay.visible = lit !== null;
+        const overlayMaterial = overlay.material as THREE.MeshStandardMaterial;
+        overlayMaterial.color.set(lit ?? base(mesh.name));
+        overlayMaterial.emissive.set(lit ?? "#000000");
+        overlayMaterial.emissiveIntensity = 0.4;
+      }
     }
-  }, [meshes, selection, hovered, interactive, base, hover]);
+  }, [meshes, overlays, selection, hovered, interactive, base, hover]);
 
   useEffect(() => () => void (document.body.style.cursor = ""), []);
 
@@ -393,17 +444,19 @@ function Dot({ tone }: { tone: keyof typeof DOT }) {
 }
 
 /** What the colours mean, shown in the muscle view while a muscle is selected. */
-function Legend() {
+function Legend({ partners }: { partners: boolean }) {
   return (
     <div className="pointer-events-none absolute bottom-9 left-3 space-y-1 rounded-lg bg-brand-ink/80 px-3 py-2 text-xs text-slate-200 backdrop-blur">
       <p className="flex items-center gap-2">
         <Dot tone="selected" />
         Selected muscle
       </p>
-      <p className="flex items-center gap-2">
-        <Dot tone="antagonist" />
-        Its antagonistic partners
-      </p>
+      {partners && (
+        <p className="flex items-center gap-2">
+          <Dot tone="antagonist" />
+          Its antagonistic partners
+        </p>
+      )}
     </div>
   );
 }
@@ -506,11 +559,19 @@ function BoneJoints({
 
 // A muscle's part in each antagonistic pair it belongs to, by joint.
 function MuscleDetails({ id }: { id: MuscleId }) {
+  const roles = rolesOf(id);
+  if (roles.length === 0) {
+    return (
+      <p className="mt-4 text-sm text-slate-600">
+        Not one of the agonist and antagonist pairs in the notes for the shoulder, elbow, hip, knee and ankle.
+      </p>
+    );
+  }
   return (
     <section className="mt-4">
       <h3 className={PANEL_HEADING}>Antagonistic pairs</h3>
       <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
-        {rolesOf(id).map((r) => {
+        {roles.map((r) => {
           const joint = JOINTS[r.joint];
           const a = joint.actions[r.action];
           return (
@@ -671,7 +732,7 @@ export default function AnatomyExplorer() {
           {selection ? selectionLabel(selection) : ""}
         </p>
 
-        {view === "muscles" && muscleSel && <Legend />}
+        {view === "muscles" && muscleSel && <Legend partners={partnersOf(muscleSel.id).length > 0} />}
 
         <button
           type="button"

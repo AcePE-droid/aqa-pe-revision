@@ -5,6 +5,9 @@
 // articulating bones" and "Agonist and antagonist muscles"), so the explorer
 // says exactly what the course says. Change the notes and this together.
 //
+// "Pectorals" lights up the pectoralis major, and "Adductors" the adductor
+// longus, brevis and magnus.
+//
 // "Gluteals" (hip extension, and the antagonist to hip flexion) lights up the
 // gluteus maximus: it's the gluteal that extends the hip, while the notes
 // give gluteus medius and minimus their own role in abduction.
@@ -104,14 +107,14 @@ export const JOINTS = {
         agonist: "Latissimus dorsi",
         antagonist: "Pectorals",
         agonists: ["latissimus-dorsi"],
-        antagonists: ["pectorals"],
+        antagonists: ["pectoralis-major"],
       },
       {
         action: "Horizontal adduction",
         plane: "transverse",
         agonist: "Pectorals",
         antagonist: "Latissimus dorsi",
-        agonists: ["pectorals"],
+        agonists: ["pectoralis-major"],
         antagonists: ["latissimus-dorsi"],
       },
     ],
@@ -174,14 +177,14 @@ export const JOINTS = {
         agonist: "Tensor fascia latae, gluteus medius/minimus",
         antagonist: "Adductors",
         agonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
-        antagonists: ["adductors"],
+        antagonists: ["adductor-longus", "adductor-brevis", "adductor-magnus"],
       },
       {
         action: "Adduction",
         plane: "frontal",
         agonist: "Adductors",
         antagonist: "Tensor fascia latae, gluteus medius/minimus",
-        agonists: ["adductors"],
+        agonists: ["adductor-longus", "adductor-brevis", "adductor-magnus"],
         antagonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
       },
       {
@@ -190,14 +193,14 @@ export const JOINTS = {
         agonist: "Tensor fascia latae, gluteus medius/minimus",
         antagonist: "Adductors",
         agonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
-        antagonists: ["adductors"],
+        antagonists: ["adductor-longus", "adductor-brevis", "adductor-magnus"],
       },
       {
         action: "Horizontal adduction",
         plane: "transverse",
         agonist: "Adductors",
         antagonist: "Tensor fascia latae, gluteus medius/minimus",
-        agonists: ["adductors"],
+        agonists: ["adductor-longus", "adductor-brevis", "adductor-magnus"],
         antagonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
       },
     ],

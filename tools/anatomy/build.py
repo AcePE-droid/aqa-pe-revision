@@ -131,10 +131,12 @@ STRUCTURES = {
         **paired("metatarsals", [f"{n} metatarsal bone" for n in ORDINALS]),
         **paired("foot-phalanges", phalanges("foot")),
     },
-    # Only the muscles on the spec: the main agonists and antagonists for the
-    # shoulder, elbow, hip, knee and ankle actions, as the notes name them.
-    # Groups the notes treat as one (quadriceps, hamstrings, adductors,
-    # iliopsoas, pectorals) become one clickable mesh per side. The deltoid is
+    # The muscles on the spec: the main agonists and antagonists for the
+    # shoulder, elbow, hip, knee and ankle actions, as the notes name them,
+    # plus the pectoralis minor and soleus, which the course's muscle diagram
+    # labels too. Groups the notes treat as one (quadriceps, hamstrings,
+    # iliopsoas) become one clickable mesh per side; the adductors are split
+    # into longus, brevis and magnus, as the diagram labels them. The deltoid is
     # the other way round: the notes name its anterior, middle and posterior
     # parts separately, and Z-Anatomy splits it the same way (clavicular,
     # acromial and scapular spinal parts). "Deltoid fascia" is connective
@@ -146,13 +148,14 @@ STRUCTURES = {
         **paired("supraspinatus", ["Supraspinatus muscle"]),
         **paired("latissimus-dorsi", ["Latissimus dorsi muscle"]),
         **paired(
-            "pectorals",
+            "pectoralis-major",
             [
                 "Clavicular head of pectoralis major muscle",
                 "Sternocostal head of pectoralis major muscle",
                 "(Abdominal part of pectoralis major muscle)",
             ],
         ),
+        **paired("pectoralis-minor", ["Pectoralis minor muscle"]),
         **paired("biceps", ["Long head of biceps brachii", "Short head of biceps brachii"]),
         **paired(
             "triceps",
@@ -163,7 +166,10 @@ STRUCTURES = {
         **paired("gluteus-medius", ["Gluteus medius muscle"]),
         **paired("gluteus-minimus", ["Gluteus minimus muscle"]),
         **paired("tensor-fascia-latae", ["Tensor fasciae latae"]),
-        **paired("adductors", ["Adductor longus", "Adductor brevis", "Adductor magnus"]),
+        **paired("adductor-longus", ["Adductor longus"]),
+        **paired("adductor-brevis", ["Adductor brevis"]),
+        # The adductor minimus is the top part of the adductor magnus.
+        **paired("adductor-magnus", ["Adductor magnus", "(Adductor minimus)"]),
         **paired(
             "quadriceps",
             ["Rectus femoris muscle", "Vastus lateralis muscle", "Vastus medialis muscle", "Vastus intermedius muscle"],
@@ -178,6 +184,7 @@ STRUCTURES = {
             ],
         ),
         **paired("gastrocnemius", ["Lateral head of gastrocnemius", "Medial head of gastrocnemius"]),
+        **paired("soleus", ["Soleus muscle"]),
         **paired("tibialis-anterior", ["Tibialis anterior muscle"]),
     },
 }
