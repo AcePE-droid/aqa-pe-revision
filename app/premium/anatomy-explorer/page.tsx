@@ -36,7 +36,7 @@ export default async function AnatomyExplorerPage() {
       </h1>
       <p className="mt-2 max-w-2xl text-slate-600">
         The full skeleton, from the cranium to the phalanges. Spin the model round and click a bone to
-        identify it.
+        identify it, or a joint marker to see its type, articulating bones and muscle pairs.
       </p>
 
       <div className="mt-8">

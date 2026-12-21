@@ -39,6 +39,13 @@ impossible to click them individually. `--simplify false` because
 | --- | --- |
 | `public/premium/anatomy/skeleton.glb` | 44 named meshes: one per bone or bone group, per side |
 | `components/premium/anatomy/landmarks.json` | Pin positions for parts that aren't separate meshes (the ischium) |
+| `components/premium/anatomy/joint-centres.json` | Marker positions for the five spec joints, each side |
+
+Each joint marker sits at the middle of the zone where that joint's two main
+bones come within a few millimetres of each other (`JOINT_BONES` in
+`build.py`), measured separately on each side. The facts about each joint -
+type, articulating bones, agonists and antagonists - are not generated: they
+live in `components/premium/anatomy/joints.ts`, taken from the notes.
 
 The ischium pin comes from Z-Anatomy's own ischium label, which sits on the
 right hip bone only; the left pin is that point mirrored. The build checks
