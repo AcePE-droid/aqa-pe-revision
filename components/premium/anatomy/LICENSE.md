@@ -46,9 +46,15 @@ bought from Z-Anatomy.
 
 ## Changes made
 
-- Reduced to the structures on the AQA 7582 specification, which are the
-  articulating bones of the shoulder, elbow, hip, knee and ankle.
-- The two hip bones, sacrum and coccyx merged into a single pelvis.
-- Meshes over 3,000 vertices decimated (the pelvis and both scapulae).
+- Reduced to the bones of the skeleton. Left out: nasal cartilages, the
+  frontal and sphenoid sinuses, the ear ossicles, the hyoid, the costal
+  cartilages and the sesamoid bones of the foot, along with every
+  non-skeletal system.
+- Grouped bones merged into one mesh each: the cranium (with the upper
+  teeth), the mandible (with the lower teeth), each region of the spine,
+  the sternum, and per side the ribs, carpals, metacarpals, tarsals,
+  metatarsals and the phalanges of each hand and foot.
+- Meshes decimated to a per-structure vertex limit (3,000 by default, more
+  for the cranium, mandible, thoracic vertebrae and ribs).
 - Materials, labels and every other structure removed; geometry baked to
   world space and exported as meshopt-compressed glTF.

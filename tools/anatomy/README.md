@@ -37,10 +37,12 @@ impossible to click them individually. `--simplify false` because
 
 | Output | Notes |
 | --- | --- |
-| `public/premium/anatomy/skeleton.glb` | One named mesh per bone and side |
+| `public/premium/anatomy/skeleton.glb` | 42 named meshes: one per bone or bone group, per side |
 
-Node names are the contract with the app: `pelvis`, then `femur_l`,
-`femur_r` and so on, where `_l` / `_r` are the body's own left and right.
+Node names are the contract with the app: `<id>` for a midline bone
+(`cranium`, `sacrum`) and `<id>_l` / `<id>_r` for the body's own left and
+right (`femur_l`, `hip-bone_r`). Ids use hyphens, so the side is always
+whatever follows the last underscore.
 `components/premium/anatomy/structures.ts` keys its labels by them, so
 renaming a node in `build.py` means renaming it there too.
 

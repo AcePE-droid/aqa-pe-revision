@@ -12,7 +12,7 @@ import AnatomyExplorerLoader from "@/components/premium/anatomy/AnatomyExplorerL
 // that gets indexed.
 export const metadata: Metadata = {
   title: "Anatomy explorer",
-  description: "Explore the bones on the AQA A-level PE specification in 3D.",
+  description: "Explore the bones of the human skeleton in 3D.",
   robots: PRIVATE_PAGE,
 };
 
@@ -35,8 +35,8 @@ export default async function AnatomyExplorerPage() {
         Anatomy explorer
       </h1>
       <p className="mt-2 max-w-2xl text-slate-600">
-        The bones that make up the shoulder, elbow, hip, knee and ankle &ndash; the five joints on the
-        specification. Spin the model round and click a bone to identify it.
+        The full skeleton, from the cranium to the phalanges. Spin the model round and click a bone to
+        identify it.
       </p>
 
       <div className="mt-8">
@@ -57,7 +57,7 @@ export default async function AnatomyExplorerPage() {
         <a href="https://creativecommons.org/licenses/by/4.0/" className="underline hover:text-slate-700">
           CC BY 4.0
         </a>
-        . Adapted for AcePE: reduced to the structures on the specification. The explorer and its
+        . Adapted for AcePE: reduced to the bones of the skeleton. The explorer and its
         adapted model are shared under CC BY-SA 4.0.
       </p>
     </div>

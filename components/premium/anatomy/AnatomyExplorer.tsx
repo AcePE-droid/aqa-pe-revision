@@ -10,7 +10,7 @@ import { Canvas, type ThreeEvent } from "@react-three/fiber";
 import { Bounds, OrbitControls, useBounds, useGLTF, useProgress } from "@react-three/drei";
 import * as THREE from "three";
 import { RotateCcw } from "lucide-react";
-import { BONES, parseNodeName, selectionLabel, type BoneId, type Selection } from "./structures";
+import { BONES, REGIONS, parseNodeName, selectionLabel, type Selection } from "./structures";
 
 const MODEL_URL = "/premium/anatomy/skeleton.glb";
 
@@ -132,7 +132,7 @@ export default function AnatomyExplorer() {
         <Canvas
           camera={{ position: [0, 1, 3], fov: 35 }}
           dpr={[1, 2]}
-          aria-label="3D model of the bones on the AQA A-level PE specification. Use the bone list to select one with a keyboard."
+          aria-label="3D model of the human skeleton. Use the bone list to select a bone with a keyboard."
           role="img"
           fallback={
             <p className="p-6 text-sm text-slate-300">
@@ -154,7 +154,14 @@ export default function AnatomyExplorer() {
               <Refit resetKey={resetKey} />
             </Bounds>
           </Suspense>
-          <OrbitControls makeDefault enableDamping dampingFactor={0.1} />
+          {/* zoomToCursor: scrolling over the skull zooms into the skull. By
+              default OrbitControls zooms at the centre of the body, so trying
+              to look closely at a hand or the head drifts it off screen.
+              zoomSpeed: three-stdlib zooms a fixed 5% per wheel event however
+              far the wheel turns, so on a notched mouse (school PCs) reaching
+              a hand took dozens of notches. 1.5 gives ~7.4% per notch without
+              making trackpads, which fire many small events, feel twitchy. */}
+          <OrbitControls makeDefault enableDamping dampingFactor={0.1} zoomToCursor zoomSpeed={1.5} />
         </Canvas>
 
         <LoadingOverlay />
@@ -209,28 +216,36 @@ export default function AnatomyExplorer() {
           <p className="text-sm text-slate-600">Click a bone on the model, or pick one below.</p>
         )}
 
-        <h3 className="mt-6 text-xs font-semibold uppercase tracking-wide text-slate-500">Bones</h3>
-        <ul className="mt-3 flex flex-wrap gap-2">
-          {(Object.keys(BONES) as BoneId[]).map((id) => {
-            const active = selection?.id === id;
-            return (
-              <li key={id}>
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setSelection(active ? null : { id, side: null })}
-                  className={`min-h-[36px] rounded-full border px-3 text-sm transition-colors ${
-                    active
-                      ? "border-amber-500 bg-amber-500 text-amber-950"
-                      : "border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
-                  }`}
-                >
-                  {BONES[id].name}
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+        {/* Grouped head to toe: 25 bones in one undivided cloud of chips is
+            hard to scan. */}
+        <div className="mt-6 space-y-4">
+          {REGIONS.map((region) => (
+            <section key={region.name}>
+              <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{region.name}</h3>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {region.bones.map((id) => {
+                  const active = selection?.id === id;
+                  return (
+                    <li key={id}>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setSelection(active ? null : { id, side: null })}
+                        className={`min-h-[36px] rounded-full border px-3 text-sm transition-colors ${
+                          active
+                            ? "border-amber-500 bg-amber-500 text-amber-950"
+                            : "border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+                        }`}
+                      >
+                        {BONES[id].name}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
       </aside>
     </div>
   );

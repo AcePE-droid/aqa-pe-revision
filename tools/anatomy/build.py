@@ -1,9 +1,10 @@
 """
 Builds the anatomy explorer's 3D model from the Z-Anatomy Blender file.
 
-Takes only the structures on the AQA 7582 spec (see STRUCTURES), bakes each
-into its world position, merges multi-part structures into one clickable
-mesh, slims down anything heavy, and writes a single compressed GLB.
+Takes the bones listed in STRUCTURES, bakes each into its world position,
+merges groups (all twelve ribs on a side, the eight carpals, ...) into one
+clickable mesh each, slims down anything heavy, and writes a single
+compressed GLB.
 
 Run with Blender's Python module, not the system Python:
 
@@ -13,7 +14,8 @@ Run with Blender's Python module, not the system Python:
 Then compress (needs Node):
 
     npx @gltf-transform/cli optimize public/premium/anatomy/skeleton.raw.glb \\
-        public/premium/anatomy/skeleton.glb --compress meshopt --simplify false
+        public/premium/anatomy/skeleton.glb --compress meshopt --simplify false \\
+        --join false --instance false
 
 See tools/anatomy/README.md for where the source file comes from and the
 licence that applies to what this writes.
@@ -30,30 +32,111 @@ OUT_DIR = os.path.join(REPO, "public", "premium", "anatomy")
 
 # Output node name -> the Z-Anatomy meshes merged into it.
 #
-# Node names are the contract with the app: lib/anatomy.ts keys its labels
-# by them, and `_l` / `_r` mark the student's left and right. Z-Anatomy names
-# its main meshes "<Name>.l" / "<Name>.r"; its ".i", ".j", ".ol", ".el" etc.
-# objects are 2-vertex labels and attachment markers and are never used.
+# Node names are the contract with the app: components/premium/anatomy/
+# structures.ts keys its labels by them. A node is "<id>" for a midline bone
+# or "<id>_l" / "<id>_r" for the body's own left and right; ids use hyphens so
+# the side suffix is always the part after the last underscore.
 #
-# The spec scopes the skeleton by joint rather than listing bones: the
-# articulating bones of the shoulder, elbow, hip, knee and ankle. The pelvis
-# is one structure because that is how the spec (and the notes) treat it at
-# the hip, so both hip bones, the sacrum and the coccyx become one mesh.
+# Z-Anatomy names its main meshes "<Name>.l" / "<Name>.r"; its ".i", ".j",
+# ".ol", ".el" etc. objects are 2-vertex labels and attachment markers and
+# are never used. Left out on purpose even where Z-Anatomy files them with
+# the skeleton: nasal cartilages (not bone), the frontal and sphenoid sinuses
+# (air spaces), the ear ossicles (inside the skull, unclickable), the hyoid,
+# the costal cartilages, and the sesamoid bones of the foot.
+
+SIDES = ("l", "r")
+ORDINALS = ("First", "Second", "Third", "Fourth", "Fifth")
+RIBS = ORDINALS + ("Sixth", "Seventh", "Eighth", "Ninth", "Tenth", "Eleventh", "Twelfth")
+TEETH = (
+    "medial incisor", "lateral incisor", "canine", "first premolar", "second premolar",
+    "first molar tooth", "second molar tooth",
+)
+CRANIUM_MIDLINE = ("Frontal bone", "Occipital bone", "Sphenoid bone", "Ethmoid bone", "Vomer")
+CRANIUM_PAIRED = (
+    "Parietal bone", "Temporal bone", "Zygomatic bone", "Maxilla", "Nasal bone",
+    "Lacrimal bone", "Palatine bone", "Inferior nasal concha bone",
+)
+CARPALS = (
+    "Scaphoid bone", "Lunate bone", "Triquetrum bone", "Pisiform bone",
+    "Trapezium bone", "Trapezoid bone", "Capitate bone", "Hamate bone",
+)
+# The talus is a tarsal too, but it gets a node of its own: it's one of the
+# articulating bones of the ankle joint, so the explorer needs to pick it out.
+TARSALS = (
+    "Calcaneus", "Navicular bone", "Cuboid bone",
+    "Medial cuneiform bone", "Intermediate cuneiform bone", "Lateral cuneiform bone",
+)
+
+
+def phalanges(limb):
+    """Z-Anatomy's names for one hand's or foot's 14 phalanges ("finger of foot" is TA2 for toe)."""
+    return [
+        f"{segment} phalanx of {digit.lower()} finger of {limb}"
+        for digit in ORDINALS
+        for segment in ("Proximal", "Middle", "Distal")
+        if not (digit == "First" and segment == "Middle")  # the thumb and big toe have two
+    ]
+
+
+def paired(node_id, names):
+    """One node per side, each merging that side's copy of every listed mesh."""
+    return {f"{node_id}_{side}": [f"{name}.{side}" for name in names] for side in SIDES}
+
+
 STRUCTURES = {
     "skeleton": {
-        "pelvis": ["Hip bone.l", "Hip bone.r", "Sacrum", "Coccyx"],
-        **{
-            f"{bone}_{side}": [f"{bone.capitalize()}.{side}"]
-            for bone in ["femur", "tibia", "fibula", "talus", "humerus", "scapula", "radius", "ulna"]
-            for side in ["l", "r"]
-        },
+        # Skull. Upper teeth go with the cranium and lower with the mandible,
+        # matching the bone each set sits in; a skull without them looks wrong.
+        "cranium": list(CRANIUM_MIDLINE)
+        + [f"{name}.{side}" for name in CRANIUM_PAIRED for side in SIDES]
+        + [f"Upper {tooth}.{side}" for tooth in TEETH for side in SIDES],
+        "mandible": ["Mandible"] + [f"Lower {tooth}.{side}" for tooth in TEETH for side in SIDES],
+        # Spine
+        "cervical-vertebrae": ["Atlas (C1)", "Axis (C2)"] + [f"Vertebra C{i}" for i in range(3, 8)],
+        "thoracic-vertebrae": [f"Vertebra T{i}" for i in range(1, 13)],
+        "lumbar-vertebrae": [f"Vertebra L{i}" for i in range(1, 6)],
+        "sacrum": ["Sacrum"],
+        "coccyx": ["Coccyx"],
+        # Thorax
+        "sternum": ["Manubrium of sternum", "Body of sternum", "Xiphoid process"],
+        **paired("ribs", [f"{n} rib" for n in RIBS]),
+        # Shoulder girdle and arm
+        **paired("clavicle", ["Clavicle"]),
+        **paired("scapula", ["Scapula"]),
+        **paired("humerus", ["Humerus"]),
+        **paired("radius", ["Radius"]),
+        **paired("ulna", ["Ulna"]),
+        # Hand
+        **paired("carpals", CARPALS),
+        **paired("metacarpals", [f"{n} metacarpal bone" for n in ORDINALS]),
+        **paired("hand-phalanges", phalanges("hand")),
+        # Pelvis and leg. Each hip bone is the ilium, ischium and pubis, which
+        # Z-Anatomy (like the adult skeleton) models as one fused bone.
+        **paired("hip-bone", ["Hip bone"]),
+        **paired("femur", ["Femur"]),
+        **paired("tibia", ["Tibia"]),
+        **paired("fibula", ["Fibula"]),
+        # Foot
+        **paired("talus", ["Talus"]),
+        **paired("tarsals", TARSALS),
+        **paired("metatarsals", [f"{n} metatarsal bone" for n in ORDINALS]),
+        **paired("foot-phalanges", phalanges("foot")),
     },
 }
 
-# Above this many vertices a node is decimated down to it. The scapula ships
-# at 12,690 per side and the merged pelvis at ~10,200; everything else is
-# already under. Keeps the model light enough for a phone on school wifi.
-MAX_VERTS = 3000
+# Above its limit a node is decimated down to it. 3,000 suits a single long
+# bone. The skull and ribs get more, because squeezing 55,000 and 21,000
+# vertices down to 3,000 leaves them visibly lumpy; the vertebrae get a bit
+# more because seven to twelve bones share each limit. The whole skeleton
+# lands under 100,000 vertices, light enough for a phone on school wifi.
+DEFAULT_MAX_VERTS = 3000
+MAX_VERTS = {
+    "cranium": 10000,
+    "mandible": 4000,
+    "thoracic-vertebrae": 4000,
+    "ribs_l": 5000,
+    "ribs_r": 5000,
+}
 
 
 def bake(obj, depsgraph):
@@ -81,9 +164,10 @@ def build_node(name, sources, depsgraph, collection):
     collection.objects.link(node)
 
     verts = len(merged.vertices)
-    if verts > MAX_VERTS:
+    limit = MAX_VERTS.get(name, DEFAULT_MAX_VERTS)
+    if verts > limit:
         mod = node.modifiers.new("decimate", "DECIMATE")
-        mod.ratio = MAX_VERTS / verts
+        mod.ratio = limit / verts
         bpy.context.view_layer.update()
         dg = bpy.context.evaluated_depsgraph_get()
         slim = bpy.data.meshes.new_from_object(node.evaluated_get(dg), depsgraph=dg)
