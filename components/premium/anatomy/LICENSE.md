@@ -46,10 +46,12 @@ bought from Z-Anatomy.
 
 ## Changes made
 
-- Reduced to the bones of the skeleton and the muscles on the AQA A-level
-  PE specification. Left out: nasal cartilages, the frontal and sphenoid
-  sinuses, the ear ossicles, the hyoid, the costal cartilages, the sesamoid
-  bones of the foot, every other muscle, fascia, and every other system.
+- Reduced to the bones of the skeleton and the muscular system. Left out:
+  nasal cartilages, the frontal and sphenoid sinuses, the ear ossicles, the
+  hyoid, the costal cartilages, the sesamoid bones of the foot, fascia,
+  tendon sheaths, bursae, deep muscles that can't be seen from outside
+  (intercostals, transversus abdominis, the pharynx and larynx, the pelvic
+  floor, ...), and every other system.
 - Grouped bones merged into one mesh each: the cranium (with the upper
   teeth), the mandible (with the lower teeth), each region of the spine,
   the sternum, and per side the ribs, carpals, metacarpals, tarsals,
@@ -59,6 +61,9 @@ bought from Z-Anatomy.
   psoas major (iliopsoas), the three adductors, the four quadriceps, the
   four hamstrings and both heads of the gastrocnemius. The deltoid stays
   split into its anterior, middle and posterior parts.
+- Every other muscle merged into one non-clickable mesh, and the tendons,
+  aponeuroses and retinacula into another, each decimated to about a quarter
+  of its vertices.
 - Pin positions for the ischium taken from Z-Anatomy's ischium label point
   on the right hip bone, mirrored for the left, into `landmarks.json`.
 - Joint marker positions computed from where each joint's bones meet, into

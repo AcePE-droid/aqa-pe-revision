@@ -19,11 +19,11 @@ python3 -m venv ~/bpy-venv
 ~/bpy-venv/bin/python tools/anatomy/build.py /path/to/Z-Anatomy/Startup.blend
 ```
 
-That writes `public/premium/anatomy/skeleton.raw.glb` and
-`muscles.raw.glb`. Compress each:
+That writes `public/premium/anatomy/skeleton.raw.glb`, `muscles.raw.glb`
+and `muscle-body.raw.glb`. Compress each:
 
 ```bash
-for layer in skeleton muscles; do
+for layer in skeleton muscles muscle-body; do
   npx @gltf-transform/cli optimize \
     public/premium/anatomy/$layer.raw.glb public/premium/anatomy/$layer.glb \
     --compress meshopt --simplify false --join false --instance false
@@ -42,6 +42,7 @@ impossible to click them individually. `--simplify false` because
 | --- | --- |
 | `public/premium/anatomy/skeleton.glb` | 44 named meshes: one per bone or bone group, per side |
 | `public/premium/anatomy/muscles.glb` | 36 named meshes: the 18 spec muscles or muscle groups, per side |
+| `public/premium/anatomy/muscle-body.glb` | 2 meshes, not clickable: every other muscle (`body-muscles`) and tendon (`body-tendons`), so the muscle view is a whole body |
 | `components/premium/anatomy/landmarks.json` | Pin positions for parts that aren't separate meshes (the ischium) |
 | `components/premium/anatomy/joint-centres.json` | Marker positions for the five spec joints, each side |
 

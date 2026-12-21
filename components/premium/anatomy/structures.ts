@@ -83,13 +83,11 @@ export const REGIONS: { name: string; bones: BoneId[] }[] = (() => {
 /**
  * What's selected: a bone, a muscle or a joint. `side` is null when both
  * sides are meant. A bone selection with `landmark` means that named part of
- * the bone (the ischium) rather than the whole bone. A joint selection with
- * `action` (an index into the joint's actions) means that one movement, with
- * its agonists and antagonists lit up.
+ * the bone (the ischium) rather than the whole bone.
  */
 export type BoneSelection = { kind: "bone"; id: BoneId; side: Side | null; landmark?: LandmarkId };
 export type MuscleSelection = { kind: "muscle"; id: MuscleId; side: Side | null };
-export type JointSelection = { kind: "joint"; id: JointId; side: Side | null; action?: number };
+export type JointSelection = { kind: "joint"; id: JointId; side: Side | null };
 export type Selection = BoneSelection | MuscleSelection | JointSelection;
 
 /** A model node: which bone or muscle it is, and its side. */
@@ -109,9 +107,8 @@ export function parseNodeName(node: string): ParsedNode | null {
 
 /**
  * "Left femur", "Femur" when both sides are meant, "Sacrum" for midline
- * bones, "Left biceps", "Left knee joint" for joints and "Left knee joint:
- * flexion" for one of its movements. Names with a bracketed qualifier keep
- * it at the end: "Left phalanges (hand)".
+ * bones, "Left biceps", "Left knee joint" for joints. Names with a bracketed
+ * qualifier keep it at the end: "Left phalanges (hand)".
  */
 export function selectionLabel(sel: Selection): string {
   const name =
@@ -122,8 +119,6 @@ export function selectionLabel(sel: Selection): string {
         : sel.landmark
           ? LANDMARKS[sel.landmark].name
           : BONES[sel.id].name;
-  const sided =
-    sel.side === null ? name : `${sel.side === "l" ? "Left" : "Right"} ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
-  const action = sel.kind === "joint" && sel.action !== undefined ? JOINTS[sel.id].actions[sel.action] : undefined;
-  return action ? `${sided}: ${action.action.toLowerCase()}` : sided;
+  if (sel.side === null) return name;
+  return `${sel.side === "l" ? "Left" : "Right"} ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 }

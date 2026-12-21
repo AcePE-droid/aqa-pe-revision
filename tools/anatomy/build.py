@@ -1,10 +1,11 @@
 """
 Builds the anatomy explorer's 3D model from the Z-Anatomy Blender file.
 
-Takes the bones listed in STRUCTURES, bakes each into its world position,
-merges groups (all twelve ribs on a side, the eight carpals, ...) into one
-clickable mesh each, slims down anything heavy, and writes a single
-compressed GLB.
+Takes the bones and muscles listed in STRUCTURES, bakes each into its world
+position, merges groups (all twelve ribs on a side, the four quadriceps,
+...) into one clickable mesh each, slims down anything heavy, and writes a
+GLB per layer. A third layer, muscle-body, is every other muscle and tendon,
+for the muscle view to look like a whole body (see BODY_* below).
 
 Run with Blender's Python module, not the system Python:
 
@@ -13,9 +14,11 @@ Run with Blender's Python module, not the system Python:
 
 Then compress (needs Node):
 
-    npx @gltf-transform/cli optimize public/premium/anatomy/skeleton.raw.glb \\
-        public/premium/anatomy/skeleton.glb --compress meshopt --simplify false \\
+    npx @gltf-transform/cli optimize public/premium/anatomy/<layer>.raw.glb \\
+        public/premium/anatomy/<layer>.glb --compress meshopt --simplify false \\
         --join false --instance false
+
+for each of skeleton, muscles and muscle-body.
 
 See tools/anatomy/README.md for where the source file comes from and the
 licence that applies to what this writes.
@@ -23,6 +26,7 @@ licence that applies to what this writes.
 
 import json
 import os
+import re
 import sys
 
 import bpy  # must come first: the pip build of bpy is what puts bmesh on the path
@@ -195,6 +199,100 @@ MAX_VERTS = {
     **{f"{muscle}_{side}": 4000 for muscle in ("quadriceps", "hamstrings") for side in SIDES},
     **{f"latissimus-dorsi_{side}": 3500 for side in SIDES},
 }
+
+
+# The muscle view's background: every other muscle in Z-Anatomy's muscular
+# system, so the spec muscles sit in a whole body rather than floating on
+# their own. Not clickable, so it's just two meshes, coloured differently:
+# BODY_PALE (tendons, aponeuroses, retinacula, the iliotibial tract) shows
+# white like real tendon, the rest is muscle.
+BODY_COLLECTION = "4: Muscular system"
+# Left out: fascia, tendon sheaths and bursae wrap over the muscles and would
+# hide them; the rest are deep layers that can't be seen from outside the
+# body anyway, so they'd only add download.
+BODY_EXCLUDE = re.compile(
+    r"fascia\b|fascia\.|sheath|bursa|intermuscular septum|internal intercostal|innermost intercostal"
+    r"|transversus abdominis|internal abdominal oblique|diaphragm|pharyn|palat|laryn|arytenoid"
+    r"|glossus|levator ani|coccygeus|^muscular system",
+    re.IGNORECASE,
+)
+BODY_PALE = re.compile(r"tendon|aponeuros|retinacul|tract|ligament|linea alba", re.IGNORECASE)
+# The whole body is decimated to roughly this many vertices, every muscle by
+# the same ratio, except that none goes below BODY_MIN_VERTS (small muscles
+# of the face and hand would otherwise collapse into spikes).
+BODY_BUDGET = 150_000
+BODY_MIN_VERTS = 150
+
+
+def body_sources():
+    """The muscle-body layer's two nodes and the Z-Anatomy meshes in each."""
+    spec = {source for sources in STRUCTURES["muscles"].values() for source in sources}
+    pale, muscle = [], []
+    for obj in bpy.data.collections[BODY_COLLECTION].all_objects:
+        if obj.type != "MESH" or len(obj.data.vertices) <= 2:  # 2-vertex objects are label lines
+            continue
+        name = obj.name
+        if BODY_EXCLUDE.search(name) and "fasciae latae" not in name:
+            continue
+        if name in spec:  # already in muscles.glb, under its own name
+            continue
+        (pale if BODY_PALE.search(name) else muscle).append(name)
+    return {"body-tendons": sorted(set(pale)), "body-muscles": sorted(set(muscle))}
+
+
+def build_body_node(name, sources, ratio, depsgraph, collection):
+    """Like build_node, but decimates each source before merging, so every
+    muscle keeps its shape at the same ratio instead of the merged whole
+    being squeezed unevenly."""
+    bm = bmesh.new()
+    before = 0
+    for source in sources:
+        obj = bpy.data.objects[source]
+        mesh = bake(obj, depsgraph)
+        verts = len(mesh.vertices)
+        before += verts
+        target = max(verts * ratio, min(verts, BODY_MIN_VERTS))
+        if target < verts:
+            tmp = bpy.data.objects.new(f"tmp_{name}", mesh)
+            collection.objects.link(tmp)
+            mod = tmp.modifiers.new("decimate", "DECIMATE")
+            mod.ratio = target / verts
+            bpy.context.view_layer.update()
+            dg = bpy.context.evaluated_depsgraph_get()
+            slim = bpy.data.meshes.new_from_object(tmp.evaluated_get(dg), depsgraph=dg)
+            bpy.data.objects.remove(tmp)
+            bpy.data.meshes.remove(mesh)
+            mesh = slim
+        bm.from_mesh(mesh)
+        bpy.data.meshes.remove(mesh)
+
+    merged = bpy.data.meshes.new(name)
+    bm.to_mesh(merged)
+    bm.free()
+    merged.validate()
+    merged.shade_smooth()
+    node = bpy.data.objects.new(name, merged)
+    collection.objects.link(node)
+    return node, before, len(merged.vertices)
+
+
+def export_layer(layer, made):
+    for obj in bpy.context.view_layer.objects:
+        obj.select_set(False)
+    for node in made:
+        node.select_set(True)
+
+    raw = os.path.join(OUT_DIR, f"{layer}.raw.glb")
+    bpy.ops.export_scene.gltf(
+        filepath=raw,
+        export_format="GLB",
+        use_selection=True,
+        export_materials="NONE",  # the viewer sets its own
+        export_texcoords=False,
+        export_normals=True,
+        export_yup=True,
+    )
+    print(f"wrote {os.path.relpath(raw, REPO)}  ({len(made)} nodes)")
 
 
 # Points the explorer pins a label to, for parts that aren't separate meshes.
@@ -394,23 +492,19 @@ def main():
             made.append(node)
             note = f"  (decimated from {before})" if after < before else ""
             print(f"  {name:12s} {after:6d} verts{note}")
+        export_layer(layer, made)
 
-        for obj in bpy.context.view_layer.objects:
-            obj.select_set(False)
-        for node in made:
-            node.select_set(True)
-
-        raw = os.path.join(OUT_DIR, f"{layer}.raw.glb")
-        bpy.ops.export_scene.gltf(
-            filepath=raw,
-            export_format="GLB",
-            use_selection=True,
-            export_materials="NONE",  # the viewer sets its own
-            export_texcoords=False,
-            export_normals=True,
-            export_yup=True,
-        )
-        print(f"wrote {os.path.relpath(raw, REPO)}  ({len(made)} nodes)")
+    body = body_sources()
+    total = sum(len(bpy.data.objects[s].data.vertices) for sources in body.values() for s in sources)
+    ratio = min(1.0, BODY_BUDGET / total)
+    collection = bpy.data.collections.new("export_muscle-body")
+    bpy.context.scene.collection.children.link(collection)
+    made = []
+    for name, sources in body.items():
+        node, before, after = build_body_node(name, sources, ratio, depsgraph, collection)
+        made.append(node)
+        print(f"  {name:12s} {after:6d} verts from {len(sources)} meshes ({before})")
+    export_layer("muscle-body", made)
 
 
 if __name__ == "__main__":

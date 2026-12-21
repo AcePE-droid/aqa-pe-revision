@@ -18,16 +18,23 @@ import {
   parseNodeName,
   selectionLabel,
   type BoneId,
+  type BoneSelection,
+  type JointSelection,
+  type MuscleSelection,
+  type ParsedNode,
   type Selection,
   type Side,
 } from "./structures";
 import { JOINTS, JOINT_IDS, JOINT_TYPES, PLANES, jointsOf, type JointId, type Plane } from "./joints";
-import { MUSCLES, MUSCLE_REGIONS, musclesIn, partnersOf, rolesOf, type MuscleId } from "./muscles";
+import { MUSCLES, MUSCLE_REGIONS, partnersOf, rolesOf, type MuscleId } from "./muscles";
 import landmarkPoints from "./landmarks.json";
 import jointCentres from "./joint-centres.json";
 
 const SKELETON_URL = "/premium/anatomy/skeleton.glb";
+// The muscle view: the clickable spec muscles, and every other muscle and
+// tendon around them so it looks like a whole body (muscle-body.glb).
 const MUSCLES_URL = "/premium/anatomy/muscles.glb";
+const BODY_URL = "/premium/anatomy/muscle-body.glb";
 
 // useGLTF(url, draco, meshopt). Draco off: its default decoder is fetched
 // from a Google CDN, and the model doesn't use it. Meshopt on: that's how
@@ -39,19 +46,15 @@ const BONE = "#e9dfc9";
 const BONE_HOVER = "#fbf4e4";
 const MUSCLE = "#b4574c";
 const MUSCLE_HOVER = "#cd6f63";
-// Amber marks what's selected, and the agonist in a pair; violet (the site
-// highlight, --color-blue-600) marks the antagonist. The panel's legend dots
-// use the matching bg-amber-500 and bg-blue-600.
+const TENDON = "#ebe3d5";
+// Amber marks what's selected; violet (the site highlight, --color-blue-600)
+// marks a selected muscle's antagonistic partners. The legend's dots use the
+// matching bg-amber-500 and bg-blue-600.
 const SELECTED = "#f59e0b"; // amber-500, premium's accent
 const ANTAGONIST = "#736aec";
-// A pale tint for a bone that's involved but isn't the point: a landmark's
-// bone (lighting all of the hip bone up in full amber for "Ischium" would
-// say the whole bone is the ischium), or a joint's bones while one of its
-// movements lights the muscles up.
+// A landmark's bone gets only a pale tint: lighting all of the hip bone up in
+// full amber for "Ischium" would say the whole bone is the ischium.
 const SOFT_BONE = "#f3dcae";
-// While anything is selected in muscle view, the other muscles fade to this,
-// so the bones and deeper muscles (supraspinatus, gluteus minimus) show.
-const FADED_OPACITY = 0.18;
 
 // A pointer that moves further than this between press and release was a
 // drag to rotate, not a click - so it neither selects nor clears.
@@ -70,9 +73,8 @@ type Tint = "selected" | "antagonist" | "soft" | null;
 
 /**
  * How a node is lit for the current selection: "selected" (amber) for the
- * selected bone or muscle, a joint's bones, or a movement's agonists;
- * "antagonist" (violet) for a movement's antagonists or a muscle's partners;
- * "soft" for a landmark's bone, or a joint's bones while a movement is shown.
+ * selected bone or muscle, or a joint's bones; "antagonist" (violet) for a
+ * selected muscle's partners; "soft" for a landmark's bone.
  */
 function tintFor(node: string, sel: Selection | null): Tint {
   if (!sel) return null;
@@ -88,20 +90,9 @@ function tintFor(node: string, sel: Selection | null): Tint {
       if (parsed.id === sel.id) return "selected";
       return partnersOf(sel.id).includes(parsed.id) ? "antagonist" : null;
     case "joint":
-      if (parsed.kind === "bone") {
-        if (!JOINTS[sel.id].bones.some((b) => b.bone === parsed.id)) return null;
-        return sel.action === undefined ? "selected" : "soft";
-      }
-      if (sel.action === undefined) return null;
-      if (musclesIn(sel.id, sel.action, "agonist").includes(parsed.id)) return "selected";
-      if (musclesIn(sel.id, sel.action, "antagonist").includes(parsed.id)) return "antagonist";
-      return null;
+      if (parsed.kind !== "bone") return null;
+      return JOINTS[sel.id].bones.some((b) => b.bone === parsed.id) ? "selected" : null;
   }
-}
-
-/** Whether a selection is about muscles, so it needs muscle view to be seen. */
-function showsMuscles(sel: Selection | null): boolean {
-  return sel?.kind === "muscle" || (sel?.kind === "joint" && sel.action !== undefined);
 }
 
 /** Whether a joint marker on `side` is part of the current selection. */
@@ -110,24 +101,35 @@ function jointSelected(id: JointId, side: Side, sel: Selection | null): boolean 
 }
 
 const LAYERS = {
-  skeleton: { url: SKELETON_URL, base: BONE, hover: BONE_HOVER, roughness: 0.7, fades: false },
-  // Muscles fade while something is selected, so they need transparency on.
-  muscles: { url: MUSCLES_URL, base: MUSCLE, hover: MUSCLE_HOVER, roughness: 0.55, fades: true },
+  skeleton: { url: SKELETON_URL, base: () => BONE, hover: BONE_HOVER, roughness: 0.7 },
+  muscles: { url: MUSCLES_URL, base: () => MUSCLE, hover: MUSCLE_HOVER, roughness: 0.55 },
+  // Two meshes: "body-tendons" (tendons, aponeuroses) and "body-muscles".
+  body: {
+    url: BODY_URL,
+    base: (node: string) => (node === "body-tendons" ? TENDON : MUSCLE),
+    hover: MUSCLE_HOVER,
+    roughness: 0.55,
+  },
 } as const;
 
-// One model: the skeleton, or the muscles laid over it.
+// One model: the skeleton, the spec muscles, or the muscle body around them.
+// A layer that isn't `interactive` still catches clicks, so a click on the
+// muscle body (or a bone showing through it) does nothing rather than
+// selecting a spec muscle hidden behind it, or clearing the selection.
 function Layer({
   layer,
   selection,
   onSelect,
+  interactive = true,
   onLoaded,
 }: {
   layer: keyof typeof LAYERS;
   selection: Selection | null;
-  onSelect: (sel: Selection) => void;
+  onSelect?: (node: ParsedNode) => void;
+  interactive?: boolean;
   onLoaded?: () => void;
 }) {
-  const { url, base, hover, roughness, fades } = LAYERS[layer];
+  const { url, base, hover, roughness } = LAYERS[layer];
   const { scene } = useGLTF(url, DRACO, MESHOPT);
   const [hovered, setHovered] = useState<string | null>(null);
 
@@ -140,27 +142,22 @@ function Layer({
       if ((obj as THREE.Mesh).isMesh) found.push(obj as THREE.Mesh);
     });
     for (const mesh of found) {
-      mesh.material = new THREE.MeshStandardMaterial({ color: base, roughness, metalness: 0, transparent: fades });
+      mesh.material = new THREE.MeshStandardMaterial({ color: base(mesh.name), roughness, metalness: 0 });
     }
     return found;
-  }, [scene, base, roughness, fades]);
+  }, [scene, base, roughness]);
 
   useEffect(() => {
     for (const mesh of meshes) {
       const material = mesh.material as THREE.MeshStandardMaterial;
       const tint = tintFor(mesh.name, selection);
       const lit = tint === "selected" ? SELECTED : tint === "antagonist" ? ANTAGONIST : null;
-      material.color.set(lit ?? (tint === "soft" ? SOFT_BONE : mesh.name === hovered ? hover : base));
+      const hovering = interactive && mesh.name === hovered;
+      material.color.set(lit ?? (tint === "soft" ? SOFT_BONE : hovering ? hover : base(mesh.name)));
       material.emissive.set(lit ?? "#000000");
       material.emissiveIntensity = lit ? 0.25 : 0;
-      if (fades) {
-        const faded = selection !== null && tint === null;
-        material.opacity = faded ? FADED_OPACITY : 1;
-        // A faded muscle mustn't hide what's behind it from the depth test.
-        material.depthWrite = !faded;
-      }
     }
-  }, [meshes, selection, hovered, base, hover, fades]);
+  }, [meshes, selection, hovered, interactive, base, hover]);
 
   useEffect(() => () => void (document.body.style.cursor = ""), []);
 
@@ -169,14 +166,14 @@ function Layer({
       object={scene}
       onClick={(e: ThreeEvent<globalThis.MouseEvent>) => {
         e.stopPropagation();
-        if (e.delta > CLICK_SLOP_PX) return;
+        if (!interactive || e.delta > CLICK_SLOP_PX) return;
         const parsed = parseNodeName(e.object.name);
-        if (parsed) onSelect(parsed);
+        if (parsed) onSelect?.(parsed);
       }}
       onPointerOver={(e: ThreeEvent<globalThis.PointerEvent>) => {
         e.stopPropagation();
         setHovered(e.object.name);
-        document.body.style.cursor = "pointer";
+        document.body.style.cursor = interactive ? "pointer" : "";
       }}
       onPointerOut={() => {
         setHovered(null);
@@ -187,7 +184,8 @@ function Layer({
 }
 
 useGLTF.preload(SKELETON_URL, DRACO, MESHOPT);
-useGLTF.preload(MUSCLES_URL, DRACO, MESHOPT);
+// The muscle files (~2.2 MB together) load when the Muscles view is first
+// opened, not with the page: not everyone will open it.
 
 /**
  * For each labelled point, whether its label should sit on the left. Labels
@@ -287,7 +285,7 @@ function JointMarkers({
   onSelect,
 }: {
   selection: Selection | null;
-  onSelect: (sel: Selection) => void;
+  onSelect: (sel: JointSelection) => void;
 }) {
   const markers = useMemo(
     () =>
@@ -394,35 +392,33 @@ function Dot({ tone }: { tone: keyof typeof DOT }) {
   return <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${DOT[tone]}`} />;
 }
 
-/** What the colours on the model mean, shown while a selection lights muscles up. */
-function Legend({ selection }: { selection: Selection }) {
-  if (!showsMuscles(selection)) return null;
-  const first = selection.kind === "muscle" ? "Selected muscle" : "Agonist";
-  const second = selection.kind === "muscle" ? "Its antagonistic partners" : "Antagonist";
+/** What the colours mean, shown in the muscle view while a muscle is selected. */
+function Legend() {
   return (
     <div className="pointer-events-none absolute bottom-9 left-3 space-y-1 rounded-lg bg-brand-ink/80 px-3 py-2 text-xs text-slate-200 backdrop-blur">
       <p className="flex items-center gap-2">
         <Dot tone="selected" />
-        {first}
+        Selected muscle
       </p>
       <p className="flex items-center gap-2">
         <Dot tone="antagonist" />
-        {second}
+        Its antagonistic partners
       </p>
     </div>
   );
 }
 
+/** What the skeleton view can select: a bone (or landmark) or a joint. */
+type SkeletonSelection = BoneSelection | JointSelection;
+
 function JointDetails({
   id,
   side,
-  action,
   onSelect,
 }: {
   id: JointId;
   side: Side | null;
-  action: number | undefined;
-  onSelect: (sel: Selection) => void;
+  onSelect: (sel: SkeletonSelection) => void;
 }) {
   const joint = JOINTS[id];
   const type = JOINT_TYPES[joint.type];
@@ -449,51 +445,25 @@ function JointDetails({
 
       <section>
         <h3 className={PANEL_HEADING}>Movements</h3>
-        <p className="mt-1 text-xs text-slate-500">Pick one to light its muscles up on the model.</p>
         <div className="mt-2 space-y-4">
           {planes.map((plane) => (
             <div key={plane}>
               <p className="text-xs text-slate-500">{PLANES[plane]}</p>
-              <ul className="mt-1 space-y-1.5">
-                {joint.actions.map((a, index) => {
-                  if (a.plane !== plane) return null;
-                  const active = action === index;
-                  return (
-                    <li key={a.action}>
-                      <button
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() =>
-                          onSelect(active ? { kind: "joint", id, side } : { kind: "joint", id, side, action: index })
-                        }
-                        className={`w-full rounded-lg border px-3 py-2 text-left transition-colors ${
-                          active
-                            ? "border-amber-500 bg-amber-50"
-                            : "border-slate-200 hover:border-slate-300 hover:bg-slate-50"
-                        }`}
-                      >
-                        <span className="block text-sm font-medium text-slate-900">{a.action}</span>
-                        <span className="mt-0.5 flex items-start gap-2 text-sm text-slate-600">
-                          <span className="mt-1.5">
-                            <Dot tone="selected" />
-                          </span>
-                          <span>
-                            <span className="font-medium text-slate-700">Agonist:</span> {a.agonist}
-                          </span>
-                        </span>
-                        <span className="flex items-start gap-2 text-sm text-slate-600">
-                          <span className="mt-1.5">
-                            <Dot tone="antagonist" />
-                          </span>
-                          <span>
-                            <span className="font-medium text-slate-700">Antagonist:</span> {a.antagonist}
-                          </span>
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+              <dl className="mt-1 divide-y divide-slate-100 rounded-lg border border-slate-200">
+                {joint.actions
+                  .filter((a) => a.plane === plane)
+                  .map((a) => (
+                    <div key={a.action} className="px-3 py-2">
+                      <dt className="text-sm font-medium text-slate-900">{a.action}</dt>
+                      <dd className="mt-0.5 text-sm text-slate-600">
+                        <span className="font-medium text-slate-700">Agonist:</span> {a.agonist}
+                      </dd>
+                      <dd className="text-sm text-slate-600">
+                        <span className="font-medium text-slate-700">Antagonist:</span> {a.antagonist}
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
             </div>
           ))}
         </div>
@@ -502,7 +472,15 @@ function JointDetails({
   );
 }
 
-function BoneJoints({ id, side, onSelect }: { id: BoneId; side: Side | null; onSelect: (sel: Selection) => void }) {
+function BoneJoints({
+  id,
+  side,
+  onSelect,
+}: {
+  id: BoneId;
+  side: Side | null;
+  onSelect: (sel: SkeletonSelection) => void;
+}) {
   const joints = jointsOf(id);
   if (joints.length === 0) return null;
   return (
@@ -527,47 +505,32 @@ function BoneJoints({ id, side, onSelect }: { id: BoneId; side: Side | null; onS
 }
 
 // A muscle's part in each antagonistic pair it belongs to, by joint.
-function MuscleDetails({
-  id,
-  side,
-  onSelect,
-}: {
-  id: MuscleId;
-  side: Side | null;
-  onSelect: (sel: Selection) => void;
-}) {
-  const roles = rolesOf(id);
+function MuscleDetails({ id }: { id: MuscleId }) {
   return (
     <section className="mt-4">
       <h3 className={PANEL_HEADING}>Antagonistic pairs</h3>
-      <p className="mt-1 text-xs text-slate-500">Pick one to see the movement at its joint.</p>
-      <ul className="mt-2 space-y-1.5">
-        {roles.map((r) => {
+      <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+        {rolesOf(id).map((r) => {
           const joint = JOINTS[r.joint];
           const a = joint.actions[r.action];
           return (
-            <li key={`${r.joint}-${r.action}`}>
-              <button
-                type="button"
-                onClick={() => onSelect({ kind: "joint", id: r.joint, side, action: r.action })}
-                className="w-full rounded-lg border border-slate-200 px-3 py-2 text-left transition-colors hover:border-slate-300 hover:bg-slate-50"
-              >
-                <span className="flex items-center justify-between gap-3">
-                  <span className="text-sm font-medium text-slate-900">
-                    {joint.name} {a.action.charAt(0).toLowerCase() + a.action.slice(1)}
-                  </span>
-                  <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                      r.role === "agonist" ? "bg-amber-100 text-amber-800" : "bg-blue-50 text-blue-700"
-                    }`}
-                  >
-                    {r.role === "agonist" ? "Agonist" : "Antagonist"}
-                  </span>
+            <li key={`${r.joint}-${r.action}`} className="px-3 py-2">
+              <p className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium text-slate-900">
+                  {joint.name} {a.action.charAt(0).toLowerCase() + a.action.slice(1)}
                 </span>
-                <span className="mt-0.5 block text-sm text-slate-600">
-                  {r.role === "agonist" ? "Antagonist" : "Agonist"}: {r.role === "agonist" ? a.antagonist : a.agonist}
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    r.role === "agonist" ? "bg-amber-100 text-amber-800" : "bg-blue-50 text-blue-700"
+                  }`}
+                >
+                  {r.role === "agonist" ? "Agonist" : "Antagonist"}
                 </span>
-              </button>
+              </p>
+              <p className="mt-0.5 text-sm text-slate-600">
+                <span className="font-medium text-slate-700">{r.role === "agonist" ? "Antagonist" : "Agonist"}:</span>{" "}
+                {r.role === "agonist" ? a.antagonist : a.agonist}
+              </p>
             </li>
           );
         })}
@@ -576,33 +539,26 @@ function MuscleDetails({
   );
 }
 
+// The two views are separate: the skeleton view is bones, joints and their
+// labels; the muscle view is a whole muscle body where only the spec muscles
+// can be picked. Each keeps its own selection, so switching between them
+// never carries a label or highlight across.
 type View = "skeleton" | "muscles";
 
 export default function AnatomyExplorer() {
-  const [selection, setSelection] = useState<Selection | null>(null);
   const [view, setView] = useState<View>("skeleton");
+  const [skeletonSel, setSkeletonSel] = useState<SkeletonSelection | null>(null);
+  const [muscleSel, setMuscleSel] = useState<MuscleSelection | null>(null);
+  const selection: Selection | null = view === "skeleton" ? skeletonSel : muscleSel;
   const [showJoints, setShowJoints] = useState(true);
   const [skeletonLoaded, setSkeletonLoaded] = useState(false);
   const onSkeletonLoaded = useCallback(() => setSkeletonLoaded(true), []);
   const [resetKey, setResetKey] = useState(0);
   const pressedAt = useRef<[number, number]>([0, 0]);
 
-  // Picking a muscle, or a movement's muscle pair, switches to muscle view:
-  // in skeleton view there'd be nothing on the model to light up.
-  const select = (sel: Selection | null) => {
-    if (showsMuscles(sel)) setView("muscles");
-    setSelection(sel);
-  };
-
-  // Back to the skeleton, a selection that only makes sense with the muscles
-  // showing goes: a muscle is cleared, and a movement falls back to its joint.
-  const changeView = (next: View) => {
-    setView(next);
-    if (next === "skeleton" && selection?.kind === "muscle") setSelection(null);
-    if (next === "skeleton" && selection?.kind === "joint" && selection.action !== undefined) {
-      setSelection({ kind: "joint", id: selection.id, side: selection.side });
-    }
-  };
+  const clear = () => (view === "skeleton" ? setSkeletonSel(null) : setMuscleSel(null));
+  const pickBone = (node: ParsedNode) => node.kind === "bone" && setSkeletonSel(node);
+  const pickMuscle = (node: ParsedNode) => node.kind === "muscle" && setMuscleSel(node);
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_20rem]">
@@ -619,7 +575,11 @@ export default function AnatomyExplorer() {
         <Canvas
           camera={{ position: [0, 1, 3], fov: 35 }}
           dpr={[1, 2]}
-          aria-label="3D model of the human skeleton, with the specification muscles available as a second layer and the five specification joints marked. Use the lists beside it to select a joint, muscle or bone with a keyboard."
+          aria-label={
+            view === "skeleton"
+              ? "3D model of the human skeleton with the five specification joints marked. Use the lists beside it to select a bone or joint with a keyboard."
+              : "3D model of the human muscles. Use the list beside it to select a specification muscle with a keyboard."
+          }
           role="img"
           fallback={
             <p className="p-6 text-sm text-slate-300">
@@ -629,15 +589,24 @@ export default function AnatomyExplorer() {
           }
           onPointerMissed={(e) => {
             const [x, y] = pressedAt.current;
-            if (Math.hypot(e.clientX - x, e.clientY - y) <= CLICK_SLOP_PX) select(null);
+            if (Math.hypot(e.clientX - x, e.clientY - y) <= CLICK_SLOP_PX) clear();
           }}
         >
           <hemisphereLight args={["#ffffff", "#3b3a36", 1.1]} />
           <directionalLight position={[2, 4, 5]} intensity={1.6} />
           <directionalLight position={[-3, 2, -4]} intensity={0.7} />
+          {/* The skeleton is in both views. In the muscle view it's the bone
+              showing between muscles (knees, shins, hands, face), so it can't
+              be clicked or lit up there. */}
           <Suspense fallback={null}>
             <Bounds fit clip observe margin={1.1}>
-              <Layer layer="skeleton" selection={selection} onSelect={select} onLoaded={onSkeletonLoaded} />
+              <Layer
+                layer="skeleton"
+                selection={view === "skeleton" ? skeletonSel : null}
+                onSelect={pickBone}
+                interactive={view === "skeleton"}
+                onLoaded={onSkeletonLoaded}
+              />
               <Refit resetKey={resetKey} />
             </Bounds>
           </Suspense>
@@ -646,18 +615,18 @@ export default function AnatomyExplorer() {
               came up empty on page load (React re-runs their mount effects as
               the boundary resolves, and the old overlay's deferred unmount
               wipes the new one), so the left shoulder marker went missing. */}
-          {skeletonLoaded && (
+          {skeletonLoaded && view === "skeleton" && (
             <>
-              <LandmarkPins selection={selection} />
-              {showJoints && <JointMarkers selection={selection} onSelect={select} />}
+              <LandmarkPins selection={skeletonSel} />
+              {showJoints && <JointMarkers selection={skeletonSel} onSelect={setSkeletonSel} />}
             </>
           )}
-          {/* Its own Suspense, outside Bounds: if the muscles are still
-              loading when someone switches view, the skeleton stays up, and
-              the camera doesn't jump to re-fit them. */}
+          {/* Its own Suspense, outside Bounds: while the muscles load the
+              skeleton stays up, and the camera doesn't jump to re-fit. */}
           {view === "muscles" && (
             <Suspense fallback={null}>
-              <Layer layer="muscles" selection={selection} onSelect={select} />
+              <Layer layer="muscles" selection={muscleSel} onSelect={pickMuscle} />
+              <Layer layer="body" selection={null} interactive={false} />
             </Suspense>
           )}
           {/* zoomToCursor: scrolling over the skull zooms into the skull. By
@@ -672,9 +641,6 @@ export default function AnatomyExplorer() {
 
         <LoadingOverlay />
 
-        {/* The selected name, inside the viewer. On a phone the side panel
-            sits below the fold, so without this a tap would light a bone up
-            with no visible name. aria-live so it's announced too. */}
         <div
           role="group"
           aria-label="Model layer"
@@ -685,7 +651,7 @@ export default function AnatomyExplorer() {
               key={v}
               type="button"
               aria-pressed={view === v}
-              onClick={() => changeView(v)}
+              onClick={() => setView(v)}
               className={`min-h-[36px] rounded-md px-3 text-sm font-medium transition-colors ${
                 view === v ? "bg-white text-slate-900" : "text-white hover:bg-white/10"
               }`}
@@ -695,6 +661,9 @@ export default function AnatomyExplorer() {
           ))}
         </div>
 
+        {/* The selected name, inside the viewer. On a phone the side panel
+            sits below the fold, so without this a tap would light a bone up
+            with no visible name. aria-live so it's announced too. */}
         <p
           aria-live="polite"
           className="pointer-events-none absolute left-3 top-[60px] max-w-[calc(100%-1.5rem)] rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-amber-950 empty:hidden"
@@ -702,7 +671,7 @@ export default function AnatomyExplorer() {
           {selection ? selectionLabel(selection) : ""}
         </p>
 
-        {selection && <Legend selection={selection} />}
+        {view === "muscles" && muscleSel && <Legend />}
 
         <button
           type="button"
@@ -737,114 +706,120 @@ export default function AnatomyExplorer() {
             )}
             <button
               type="button"
-              onClick={() => select(null)}
+              onClick={clear}
               className="mt-2 text-sm font-medium text-blue-600 hover:text-blue-700"
             >
               Clear selection
             </button>
             {selection.kind === "joint" ? (
-              <JointDetails id={selection.id} side={selection.side} action={selection.action} onSelect={select} />
+              <JointDetails id={selection.id} side={selection.side} onSelect={setSkeletonSel} />
             ) : selection.kind === "muscle" ? (
-              <MuscleDetails id={selection.id} side={selection.side} onSelect={select} />
+              <MuscleDetails id={selection.id} />
             ) : (
-              !selection.landmark && <BoneJoints id={selection.id} side={selection.side} onSelect={select} />
+              !selection.landmark && <BoneJoints id={selection.id} side={selection.side} onSelect={setSkeletonSel} />
             )}
           </div>
+        ) : view === "skeleton" ? (
+          <p className="text-sm text-slate-600">Click a bone or a joint marker on the model, or pick one below.</p>
         ) : (
           <p className="text-sm text-slate-600">
-            Click a bone, muscle or joint marker on the model, or pick one below.
+            Click a specification muscle on the model, or pick one below. The rest of the body is there to show
+            where they sit.
           </p>
         )}
 
-        <div className="mt-6 space-y-4 border-t border-slate-100 pt-5">
-          {/* Joints first: they're what the specification is organised around. */}
-          <section>
-            <div className="flex items-center justify-between gap-3">
-              <h3 className={PANEL_HEADING}>Joints</h3>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={showJoints}
-                  onChange={(e) => setShowJoints(e.target.checked)}
-                  className="h-4 w-4 accent-amber-500"
-                />
-                Show on model
-              </label>
-            </div>
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {JOINT_IDS.map((id) => {
-                const active = selection?.kind === "joint" && selection.id === id;
-                return (
-                  <li key={id}>
-                    <Chip
-                      label={JOINTS[id].name}
-                      active={active}
-                      onClick={() => select(active ? null : { kind: "joint", id, side: null })}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-
-          {/* Muscles next, grouped like the bones below. Picking one switches
-              to muscle view. */}
-          {MUSCLE_REGIONS.map((region) => (
-            <section key={`muscles-${region.name}`}>
-              <h3 className={PANEL_HEADING}>{region.name} muscles</h3>
+        {view === "skeleton" ? (
+          <div className="mt-6 space-y-4 border-t border-slate-100 pt-5">
+            {/* Joints first: they're what the specification is organised around. */}
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className={PANEL_HEADING}>Joints</h3>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={showJoints}
+                    onChange={(e) => setShowJoints(e.target.checked)}
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  Show on model
+                </label>
+              </div>
               <ul className="mt-2 flex flex-wrap gap-2">
-                {region.muscles.map((id) => {
-                  const active = selection?.kind === "muscle" && selection.id === id;
+                {JOINT_IDS.map((id) => {
+                  const active = skeletonSel?.kind === "joint" && skeletonSel.id === id;
                   return (
                     <li key={id}>
                       <Chip
-                        label={MUSCLES[id].name}
+                        label={JOINTS[id].name}
                         active={active}
-                        onClick={() => select(active ? null : { kind: "muscle", id, side: null })}
+                        onClick={() => setSkeletonSel(active ? null : { kind: "joint", id, side: null })}
                       />
                     </li>
                   );
                 })}
               </ul>
             </section>
-          ))}
 
-          {/* Bones grouped head to toe: 25 in one undivided cloud of chips is
-              hard to scan. A landmark's chip sits straight after its bone's. */}
-          {REGIONS.map((region) => (
-            <section key={region.name}>
-              <h3 className={PANEL_HEADING}>{region.name}</h3>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {region.bones.flatMap((id) => {
-                  const bone = selection?.kind === "bone" ? selection : null;
-                  const chips: { key: string; label: string; active: boolean; pick: Selection }[] = [
-                    {
-                      key: id,
-                      label: BONES[id].name,
-                      active: bone?.id === id && !bone.landmark,
-                      pick: { kind: "bone", id, side: null },
-                    },
-                    ...landmarksOn(id).map((landmark) => ({
-                      key: landmark,
-                      label: LANDMARKS[landmark].name,
-                      active: bone?.landmark === landmark,
-                      pick: { kind: "bone" as const, id, side: null, landmark },
-                    })),
-                  ];
-                  return chips.map((chip) => (
-                    <li key={chip.key}>
-                      <Chip
-                        label={chip.label}
-                        active={chip.active}
-                        onClick={() => select(chip.active ? null : chip.pick)}
-                      />
-                    </li>
-                  ));
-                })}
-              </ul>
-            </section>
-          ))}
-        </div>
+            {/* Bones grouped head to toe: 25 in one undivided cloud of chips is
+                hard to scan. A landmark's chip sits straight after its bone's. */}
+            {REGIONS.map((region) => (
+              <section key={region.name}>
+                <h3 className={PANEL_HEADING}>{region.name}</h3>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {region.bones.flatMap((id) => {
+                    const bone = skeletonSel?.kind === "bone" ? skeletonSel : null;
+                    const chips: { key: string; label: string; active: boolean; pick: BoneSelection }[] = [
+                      {
+                        key: id,
+                        label: BONES[id].name,
+                        active: bone?.id === id && !bone.landmark,
+                        pick: { kind: "bone", id, side: null },
+                      },
+                      ...landmarksOn(id).map((landmark) => ({
+                        key: landmark,
+                        label: LANDMARKS[landmark].name,
+                        active: bone?.landmark === landmark,
+                        pick: { kind: "bone" as const, id, side: null, landmark },
+                      })),
+                    ];
+                    return chips.map((chip) => (
+                      <li key={chip.key}>
+                        <Chip
+                          label={chip.label}
+                          active={chip.active}
+                          onClick={() => setSkeletonSel(chip.active ? null : chip.pick)}
+                        />
+                      </li>
+                    ));
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-6 space-y-4 border-t border-slate-100 pt-5">
+            {/* The spec muscles, grouped head to toe like the bones. */}
+            {MUSCLE_REGIONS.map((region) => (
+              <section key={region.name}>
+                <h3 className={PANEL_HEADING}>{region.name}</h3>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {region.muscles.map((id) => {
+                    const active = muscleSel?.id === id;
+                    return (
+                      <li key={id}>
+                        <Chip
+                          label={MUSCLES[id].name}
+                          active={active}
+                          onClick={() => setMuscleSel(active ? null : { kind: "muscle", id, side: null })}
+                        />
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )}
       </aside>
     </div>
   );

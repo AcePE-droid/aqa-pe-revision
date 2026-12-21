@@ -35,9 +35,9 @@ export default async function AnatomyExplorerPage() {
         Anatomy explorer
       </h1>
       <p className="mt-2 max-w-2xl text-slate-600">
-        The full skeleton, from the cranium to the phalanges, with the specification muscles on top. Spin
-        the model round and click a bone or muscle to identify it, or a joint marker to see its type,
-        articulating bones and muscle pairs.
+        The full skeleton, from the cranium to the phalanges, and the muscles of the body. Spin the model
+        round and click a bone to identify it, or a joint marker to see its type, articulating bones and
+        muscle pairs. Switch to Muscles to pick out the specification muscles and their antagonistic pairs.
       </p>
 
       <div className="mt-8">
@@ -58,7 +58,7 @@ export default async function AnatomyExplorerPage() {
         <a href="https://creativecommons.org/licenses/by/4.0/" className="underline hover:text-slate-700">
           CC BY 4.0
         </a>
-        . Adapted for AcePE: reduced to the bones of the skeleton and the specification muscles. The
+        . Adapted for AcePE: reduced to the bones of the skeleton and the muscles. The
         explorer and its adapted model are shared under CC BY-SA 4.0.
       </p>
     </div>
