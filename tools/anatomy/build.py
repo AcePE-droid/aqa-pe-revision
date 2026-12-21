@@ -21,14 +21,17 @@ See tools/anatomy/README.md for where the source file comes from and the
 licence that applies to what this writes.
 """
 
+import json
 import os
 import sys
 
 import bpy  # must come first: the pip build of bpy is what puts bmesh on the path
 import bmesh  # noqa: E402
+from mathutils.bvhtree import BVHTree  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT_DIR = os.path.join(REPO, "public", "premium", "anatomy")
+LANDMARKS_OUT = os.path.join(REPO, "components", "premium", "anatomy", "landmarks.json")
 
 # Output node name -> the Z-Anatomy meshes merged into it.
 #
@@ -114,6 +117,7 @@ STRUCTURES = {
         # Z-Anatomy (like the adult skeleton) models as one fused bone.
         **paired("hip-bone", ["Hip bone"]),
         **paired("femur", ["Femur"]),
+        **paired("patella", ["Patella"]),
         **paired("tibia", ["Tibia"]),
         **paired("fibula", ["Fibula"]),
         # Foot
@@ -137,6 +141,74 @@ MAX_VERTS = {
     "ribs_l": 5000,
     "ribs_r": 5000,
 }
+
+
+# Points the explorer pins a label to, for parts that aren't separate meshes.
+# Landmark id -> (Z-Anatomy label object, the bone it sits on).
+#
+# The ischium is the reason this exists: Z-Anatomy, like the adult skeleton,
+# has the ilium, ischium and pubis fused into one hip bone, and marks the
+# ischium only with a label - a 2-vertex line from a point on the bone out to
+# where its text sits. That point is what gets pinned.
+#
+# Z-Anatomy labels one side only. The hip bones are exact mirror images
+# across x = 0, so the other side's point is the same point mirrored - and
+# both are checked against the bone's actual surface, so a label that has
+# drifted off the bone, or a model that stops being symmetric, fails the
+# build instead of putting a pin in mid-air.
+LANDMARKS = {
+    "ischium": ("Ischium.j", "Hip bone"),
+}
+SURFACE_TOLERANCE = 0.002  # metres: within 2 mm of the bone's surface
+
+
+def surface(obj, depsgraph):
+    """A BVH tree over the object's world-space surface, for nearest-point queries."""
+    evaluated = obj.evaluated_get(depsgraph)
+    mesh = evaluated.to_mesh()
+    mesh.transform(obj.matrix_world)
+    tree = BVHTree.FromPolygons([v.co.copy() for v in mesh.vertices], [p.vertices[:] for p in mesh.polygons])
+    evaluated.to_mesh_clear()
+    return tree
+
+
+def find_landmarks(depsgraph):
+    found = {}
+    for landmark, (label_name, bone) in LANDMARKS.items():
+        label = bpy.data.objects.get(label_name)
+        if label is None:
+            raise SystemExit(f"{landmark}: label {label_name!r} not found in the Blender file")
+        bones = {side: surface(bpy.data.objects[f"{bone}.{side}"], depsgraph) for side in SIDES}
+
+        # Whichever end of the label line touches a bone is the anchor.
+        best = None
+        for vertex in label.data.vertices:
+            point = label.matrix_world @ vertex.co
+            for side, tree in bones.items():
+                distance = tree.find_nearest(point)[3]
+                if best is None or distance < best[0]:
+                    best = (distance, side, point.copy())
+        distance, side, point = best
+        if distance > SURFACE_TOLERANCE:
+            raise SystemExit(f"{landmark}: label is {distance * 1000:.1f} mm from the nearest {bone}")
+
+        other = "r" if side == "l" else "l"
+        mirrored = point.copy()
+        mirrored.x = -mirrored.x
+        mirror_distance = bones[other].find_nearest(mirrored)[3]
+        if mirror_distance > SURFACE_TOLERANCE:
+            raise SystemExit(
+                f"{landmark}: mirrored point is {mirror_distance * 1000:.1f} mm off the {bone}.{other} surface"
+            )
+
+        for s, p in ((side, point), (other, mirrored)):
+            # Blender is Z-up and the GLB is exported Y-up: (x, y, z) -> (x, z, -y).
+            found[f"{landmark}_{s}"] = [round(p.x, 5), round(p.z, 5), round(-p.y, 5)]
+        print(
+            f"  landmark {landmark}: label on {bone}.{side} ({distance * 1000:.2f} mm), "
+            f"mirror on {bone}.{other} ({mirror_distance * 1000:.2f} mm)"
+        )
+    return found
 
 
 def bake(obj, depsgraph):
@@ -188,6 +260,12 @@ def main():
     bpy.ops.wm.open_mainfile(filepath=blend, load_ui=False)
     depsgraph = bpy.context.evaluated_depsgraph_get()
     os.makedirs(OUT_DIR, exist_ok=True)
+
+    landmarks = find_landmarks(depsgraph)
+    with open(LANDMARKS_OUT, "w", encoding="utf-8") as f:
+        json.dump(landmarks, f, indent=2, sort_keys=True)
+        f.write("\n")
+    print(f"wrote {os.path.relpath(LANDMARKS_OUT, REPO)}  ({len(landmarks)} points)")
 
     for layer, nodes in STRUCTURES.items():
         collection = bpy.data.collections.new(f"export_{layer}")

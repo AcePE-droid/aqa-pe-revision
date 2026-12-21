@@ -28,9 +28,11 @@ export const BONES = {
   metacarpals: { name: "Metacarpals", region: "Hand" },
   "hand-phalanges": { name: "Phalanges (hand)", region: "Hand" },
   // Z-Anatomy models the ilium, ischium and pubis as one fused hip bone, as
-  // they are in an adult, so the ischium is not separately clickable.
+  // they are in an adult, so the ischium is a pinned landmark (below) rather
+  // than a separately clickable mesh.
   "hip-bone": { name: "Hip bone", region: "Pelvis and leg" },
   femur: { name: "Femur", region: "Pelvis and leg" },
+  patella: { name: "Patella", region: "Pelvis and leg" },
   tibia: { name: "Tibia", region: "Pelvis and leg" },
   fibula: { name: "Fibula", region: "Pelvis and leg" },
   // A tarsal, but its own structure: it is an articulating bone of the ankle.
@@ -41,6 +43,23 @@ export const BONES = {
 } as const;
 
 export type BoneId = keyof typeof BONES;
+
+/**
+ * Named parts of a bone that aren't separate meshes, shown as a pin at the
+ * point in landmarks.json (written by tools/anatomy/build.py). Selecting one
+ * tints its bone and pins the label, rather than lighting the whole bone up
+ * as if all of it were the landmark.
+ */
+export const LANDMARKS = {
+  ischium: { name: "Ischium", bone: "hip-bone", note: "Part of the hip bone, marked with a pin." },
+} as const satisfies Record<string, { name: string; bone: BoneId; note: string }>;
+
+export type LandmarkId = keyof typeof LANDMARKS;
+
+/** Landmarks sitting on a given bone, for listing them next to it. */
+export function landmarksOn(bone: BoneId): LandmarkId[] {
+  return (Object.keys(LANDMARKS) as LandmarkId[]).filter((id) => LANDMARKS[id].bone === bone);
+}
 
 /** Regions in head-to-toe order, each with its bones in the order above. */
 export const REGIONS: { name: string; bones: BoneId[] }[] = (() => {
@@ -57,8 +76,12 @@ export const REGIONS: { name: string; bones: BoneId[] }[] = (() => {
   return order.map((name) => ({ name, bones: byRegion.get(name)! }));
 })();
 
-/** A selected structure. `side` is null when both sides are meant. */
-export type Selection = { id: BoneId; side: Side | null };
+/**
+ * A selected structure. `side` is null when both sides are meant. With
+ * `landmark`, the selection is that named part of the bone rather than the
+ * whole bone.
+ */
+export type Selection = { id: BoneId; side: Side | null; landmark?: LandmarkId };
 
 /** Splits a node name like "hip-bone_l" into its structure and side. */
 export function parseNodeName(node: string): { id: BoneId; side: Side | null } | null {
@@ -74,7 +97,7 @@ export function parseNodeName(node: string): { id: BoneId; side: Side | null } |
  * "Left phalanges (hand)".
  */
 export function selectionLabel(sel: Selection): string {
-  const name = BONES[sel.id].name;
+  const name = sel.landmark ? LANDMARKS[sel.landmark].name : BONES[sel.id].name;
   if (sel.side === null) return name;
   const lower = name.charAt(0).toLowerCase() + name.slice(1);
   return `${sel.side === "l" ? "Left" : "Right"} ${lower}`;

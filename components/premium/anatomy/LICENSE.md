@@ -54,6 +54,8 @@ bought from Z-Anatomy.
   teeth), the mandible (with the lower teeth), each region of the spine,
   the sternum, and per side the ribs, carpals, metacarpals, tarsals,
   metatarsals and the phalanges of each hand and foot.
+- Pin positions for the ischium taken from Z-Anatomy's ischium label point
+  on the right hip bone, mirrored for the left, into `landmarks.json`.
 - Meshes decimated to a per-structure vertex limit (3,000 by default, more
   for the cranium, mandible, thoracic vertebrae and ribs).
 - Materials, labels and every other structure removed; geometry baked to

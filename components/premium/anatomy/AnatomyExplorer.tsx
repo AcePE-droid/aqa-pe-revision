@@ -6,11 +6,22 @@
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, type ThreeEvent } from "@react-three/fiber";
-import { Bounds, OrbitControls, useBounds, useGLTF, useProgress } from "@react-three/drei";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Bounds, Html, OrbitControls, useBounds, useGLTF, useProgress } from "@react-three/drei";
 import * as THREE from "three";
 import { RotateCcw } from "lucide-react";
-import { BONES, REGIONS, parseNodeName, selectionLabel, type Selection } from "./structures";
+import {
+  BONES,
+  LANDMARKS,
+  REGIONS,
+  landmarksOn,
+  parseNodeName,
+  selectionLabel,
+  type LandmarkId,
+  type Selection,
+  type Side,
+} from "./structures";
+import landmarkPoints from "./landmarks.json";
 
 const MODEL_URL = "/premium/anatomy/skeleton.glb";
 
@@ -23,6 +34,9 @@ const MESHOPT = true;
 const BONE = "#e9dfc9";
 const BONE_HOVER = "#fbf4e4";
 const SELECTED = "#f59e0b"; // amber-500, premium's accent
+// A landmark's bone gets only a pale tint: lighting all of the hip bone up in
+// full amber for "Ischium" would say the whole bone is the ischium.
+const LANDMARK_BONE = "#f3dcae";
 
 // A pointer that moves further than this between press and release was a
 // drag to rotate, not a click - so it neither selects nor clears.
@@ -61,9 +75,10 @@ function Skeleton({
     for (const mesh of meshes) {
       const material = mesh.material as THREE.MeshStandardMaterial;
       const selected = isSelected(mesh.name, selection);
-      material.color.set(selected ? SELECTED : mesh.name === hovered ? BONE_HOVER : BONE);
-      material.emissive.set(selected ? SELECTED : "#000000");
-      material.emissiveIntensity = selected ? 0.25 : 0;
+      const full = selected && !selection?.landmark;
+      material.color.set(full ? SELECTED : selected ? LANDMARK_BONE : mesh.name === hovered ? BONE_HOVER : BONE);
+      material.emissive.set(full ? SELECTED : "#000000");
+      material.emissiveIntensity = full ? 0.25 : 0;
     }
   }, [meshes, selection, hovered]);
 
@@ -92,6 +107,71 @@ function Skeleton({
 }
 
 useGLTF.preload(MODEL_URL, DRACO, MESHOPT);
+
+// Labelled pins for landmarks on the selected bone: whenever a hip bone is
+// selected (by clicking it, or picking "Ischium"), the ischium is pinned on
+// that side, or on both when both sides are selected.
+function LandmarkPins({ selection }: { selection: Selection | null }) {
+  const camera = useThree((state) => state.camera);
+
+  const pins = useMemo(() => {
+    if (!selection) return [];
+    const sides: Side[] = selection.side ? [selection.side] : ["l", "r"];
+    const points: Record<string, number[]> = landmarkPoints;
+    return landmarksOn(selection.id).flatMap((landmark: LandmarkId) =>
+      sides.flatMap((side) => {
+        const point = points[`${landmark}_${side}`];
+        if (point?.length !== 3) return [];
+        return [{ key: `${landmark}_${side}`, name: LANDMARKS[landmark].name, position: [point[0], point[1], point[2]] as [number, number, number] }];
+      }),
+    );
+  }, [selection]);
+
+  // Which pins put their label on the left. Each label points away from the
+  // body's midline as it currently appears on screen, so the two ischium
+  // labels never run into each other - and that has to be worked out per
+  // frame, because rotating the body swaps which side is on the left.
+  const [labelLeft, setLabelLeft] = useState<Record<string, boolean>>({});
+  const current = useRef(labelLeft);
+  const projected = useMemo(() => [new THREE.Vector3(), new THREE.Vector3()], []);
+  useFrame(() => {
+    let changed = false;
+    const next = { ...current.current };
+    for (const pin of pins) {
+      const [x, y, z] = pin.position;
+      const pinX = projected[0].set(x, y, z).project(camera).x;
+      const midlineX = projected[1].set(0, y, z).project(camera).x; // the model's midline is x = 0
+      const left = pinX < midlineX;
+      if (next[pin.key] !== left) {
+        next[pin.key] = left;
+        changed = true;
+      }
+    }
+    if (changed) {
+      current.current = next;
+      setLabelLeft(next);
+    }
+  });
+
+  return pins.map((pin) => (
+    // zIndexRange keeps the pin under the site header (z-30) when the page
+    // scrolls; drei's default puts it above everything.
+    <Html key={pin.key} position={pin.position} zIndexRange={[20, 0]} style={{ pointerEvents: "none" }}>
+      {/* Zero-size anchor: the dot is centred on the point and the label
+          hangs off whichever side faces away from the midline. */}
+      <div className="relative">
+        <span className="absolute -left-[5px] -top-[5px] h-2.5 w-2.5 rounded-full bg-amber-400 ring-2 ring-amber-950/60" />
+        <span
+          className={`absolute top-0 -translate-y-1/2 whitespace-nowrap rounded-md bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950 shadow ${
+            labelLeft[pin.key] ? "right-[10px]" : "left-[10px]"
+          }`}
+        >
+          {pin.name}
+        </span>
+      </div>
+    </Html>
+  ));
+}
 
 // Re-frames the camera on the whole skeleton whenever `resetKey` changes.
 function Refit({ resetKey }: { resetKey: number }) {
@@ -153,6 +233,7 @@ export default function AnatomyExplorer() {
               <Skeleton selection={selection} onSelect={setSelection} />
               <Refit resetKey={resetKey} />
             </Bounds>
+            <LandmarkPins selection={selection} />
           </Suspense>
           {/* zoomToCursor: scrolling over the skull zooms into the skull. By
               default OrbitControls zooms at the centre of the body, so trying
@@ -204,6 +285,9 @@ export default function AnatomyExplorer() {
             <h2 className="mt-1 font-serif text-2xl font-semibold tracking-tight text-slate-900">
               {selectionLabel(selection)}
             </h2>
+            {selection.landmark && (
+              <p className="mt-1 text-sm text-slate-600">{LANDMARKS[selection.landmark].note}</p>
+            )}
             <button
               type="button"
               onClick={() => setSelection(null)}
@@ -223,24 +307,38 @@ export default function AnatomyExplorer() {
             <section key={region.name}>
               <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{region.name}</h3>
               <ul className="mt-2 flex flex-wrap gap-2">
-                {region.bones.map((id) => {
-                  const active = selection?.id === id;
-                  return (
-                    <li key={id}>
+                {region.bones.flatMap((id) => {
+                  // A landmark's chip sits straight after its bone's.
+                  const chips: { key: string; label: string; active: boolean; pick: Selection }[] = [
+                    {
+                      key: id,
+                      label: BONES[id].name,
+                      active: selection?.id === id && !selection.landmark,
+                      pick: { id, side: null },
+                    },
+                    ...landmarksOn(id).map((landmark) => ({
+                      key: landmark,
+                      label: LANDMARKS[landmark].name,
+                      active: selection?.landmark === landmark,
+                      pick: { id, side: null, landmark },
+                    })),
+                  ];
+                  return chips.map((chip) => (
+                    <li key={chip.key}>
                       <button
                         type="button"
-                        aria-pressed={active}
-                        onClick={() => setSelection(active ? null : { id, side: null })}
+                        aria-pressed={chip.active}
+                        onClick={() => setSelection(chip.active ? null : chip.pick)}
                         className={`min-h-[36px] rounded-full border px-3 text-sm transition-colors ${
-                          active
+                          chip.active
                             ? "border-amber-500 bg-amber-500 text-amber-950"
                             : "border-slate-200 text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                         }`}
                       >
-                        {BONES[id].name}
+                        {chip.label}
                       </button>
                     </li>
-                  );
+                  ));
                 })}
               </ul>
             </section>

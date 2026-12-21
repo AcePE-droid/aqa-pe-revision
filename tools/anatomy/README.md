@@ -37,7 +37,12 @@ impossible to click them individually. `--simplify false` because
 
 | Output | Notes |
 | --- | --- |
-| `public/premium/anatomy/skeleton.glb` | 42 named meshes: one per bone or bone group, per side |
+| `public/premium/anatomy/skeleton.glb` | 44 named meshes: one per bone or bone group, per side |
+| `components/premium/anatomy/landmarks.json` | Pin positions for parts that aren't separate meshes (the ischium) |
+
+The ischium pin comes from Z-Anatomy's own ischium label, which sits on the
+right hip bone only; the left pin is that point mirrored. The build checks
+both points lie on a hip bone's surface and stops if either doesn't.
 
 Node names are the contract with the app: `<id>` for a midline bone
 (`cranium`, `sacrum`) and `<id>_l` / `<id>_r` for the body's own left and
