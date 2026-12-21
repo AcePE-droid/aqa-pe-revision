@@ -5,6 +5,10 @@
 // articulating bones" and "Agonist and antagonist muscles"), so the explorer
 // says exactly what the course says. Change the notes and this together.
 //
+// "Gluteals" (hip extension, and the antagonist to hip flexion) lights up the
+// gluteus maximus: it's the gluteal that extends the hip, while the notes
+// give gluteus medius and minimus their own role in abduction.
+//
 // Planes follow the spec's own grouping of joint actions: sagittal plane /
 // transverse axis, frontal plane / sagittal axis, transverse plane /
 // longitudinal axis.
@@ -12,6 +16,7 @@
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
 import type { BoneId } from "./structures";
+import type { MuscleId } from "./muscles";
 
 export const JOINT_TYPES = {
   "ball-and-socket": {
@@ -33,7 +38,16 @@ export const PLANES = {
 
 export type Plane = keyof typeof PLANES;
 
-type JointAction = { action: string; plane: Plane; agonist: string; antagonist: string };
+type JointAction = {
+  action: string;
+  plane: Plane;
+  /** The notes' wording, shown as is. */
+  agonist: string;
+  antagonist: string;
+  /** The same muscles as model structures, for lighting them up. */
+  agonists: readonly MuscleId[];
+  antagonists: readonly MuscleId[];
+};
 
 type Joint = {
   name: string;
@@ -52,27 +66,54 @@ export const JOINTS = {
       { bone: "scapula", name: "Scapula" },
     ],
     actions: [
-      { action: "Flexion", plane: "sagittal", agonist: "Anterior deltoid", antagonist: "Latissimus dorsi" },
+      {
+        action: "Flexion",
+        plane: "sagittal",
+        agonist: "Anterior deltoid",
+        antagonist: "Latissimus dorsi",
+        agonists: ["anterior-deltoid"],
+        antagonists: ["latissimus-dorsi"],
+      },
       {
         action: "Extension / hyper-extension",
         plane: "sagittal",
         agonist: "Latissimus dorsi",
         antagonist: "Anterior deltoid",
+        agonists: ["latissimus-dorsi"],
+        antagonists: ["anterior-deltoid"],
       },
       {
         action: "Abduction",
         plane: "frontal",
         agonist: "Middle deltoid / supraspinatus",
         antagonist: "Posterior deltoid / latissimus dorsi",
+        agonists: ["middle-deltoid", "supraspinatus"],
+        antagonists: ["posterior-deltoid", "latissimus-dorsi"],
       },
       {
         action: "Adduction",
         plane: "frontal",
         agonist: "Posterior deltoid / latissimus dorsi",
         antagonist: "Middle deltoid / supraspinatus",
+        agonists: ["posterior-deltoid", "latissimus-dorsi"],
+        antagonists: ["middle-deltoid", "supraspinatus"],
       },
-      { action: "Horizontal abduction", plane: "transverse", agonist: "Latissimus dorsi", antagonist: "Pectorals" },
-      { action: "Horizontal adduction", plane: "transverse", agonist: "Pectorals", antagonist: "Latissimus dorsi" },
+      {
+        action: "Horizontal abduction",
+        plane: "transverse",
+        agonist: "Latissimus dorsi",
+        antagonist: "Pectorals",
+        agonists: ["latissimus-dorsi"],
+        antagonists: ["pectorals"],
+      },
+      {
+        action: "Horizontal adduction",
+        plane: "transverse",
+        agonist: "Pectorals",
+        antagonist: "Latissimus dorsi",
+        agonists: ["pectorals"],
+        antagonists: ["latissimus-dorsi"],
+      },
     ],
   },
   elbow: {
@@ -84,8 +125,22 @@ export const JOINTS = {
       { bone: "ulna", name: "Ulna" },
     ],
     actions: [
-      { action: "Flexion", plane: "sagittal", agonist: "Biceps", antagonist: "Triceps" },
-      { action: "Extension", plane: "sagittal", agonist: "Triceps", antagonist: "Biceps" },
+      {
+        action: "Flexion",
+        plane: "sagittal",
+        agonist: "Biceps",
+        antagonist: "Triceps",
+        agonists: ["biceps"],
+        antagonists: ["triceps"],
+      },
+      {
+        action: "Extension",
+        plane: "sagittal",
+        agonist: "Triceps",
+        antagonist: "Biceps",
+        agonists: ["triceps"],
+        antagonists: ["biceps"],
+      },
     ],
   },
   hip: {
@@ -97,31 +152,53 @@ export const JOINTS = {
       { bone: "hip-bone", name: "Pelvis" },
     ],
     actions: [
-      { action: "Flexion", plane: "sagittal", agonist: "Iliopsoas / hip flexors", antagonist: "Gluteals" },
-      { action: "Extension / hyper-extension", plane: "sagittal", agonist: "Gluteals", antagonist: "Hip flexors" },
+      {
+        action: "Flexion",
+        plane: "sagittal",
+        agonist: "Iliopsoas / hip flexors",
+        antagonist: "Gluteals",
+        agonists: ["iliopsoas"],
+        antagonists: ["gluteus-maximus"],
+      },
+      {
+        action: "Extension / hyper-extension",
+        plane: "sagittal",
+        agonist: "Gluteals",
+        antagonist: "Hip flexors",
+        agonists: ["gluteus-maximus"],
+        antagonists: ["iliopsoas"],
+      },
       {
         action: "Abduction",
         plane: "frontal",
         agonist: "Tensor fascia latae, gluteus medius/minimus",
         antagonist: "Adductors",
+        agonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
+        antagonists: ["adductors"],
       },
       {
         action: "Adduction",
         plane: "frontal",
         agonist: "Adductors",
         antagonist: "Tensor fascia latae, gluteus medius/minimus",
+        agonists: ["adductors"],
+        antagonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
       },
       {
         action: "Horizontal abduction",
         plane: "transverse",
         agonist: "Tensor fascia latae, gluteus medius/minimus",
         antagonist: "Adductors",
+        agonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
+        antagonists: ["adductors"],
       },
       {
         action: "Horizontal adduction",
         plane: "transverse",
         agonist: "Adductors",
         antagonist: "Tensor fascia latae, gluteus medius/minimus",
+        agonists: ["adductors"],
+        antagonists: ["tensor-fascia-latae", "gluteus-medius", "gluteus-minimus"],
       },
     ],
   },
@@ -133,8 +210,22 @@ export const JOINTS = {
       { bone: "tibia", name: "Tibia" },
     ],
     actions: [
-      { action: "Flexion", plane: "sagittal", agonist: "Hamstrings", antagonist: "Quadriceps" },
-      { action: "Extension", plane: "sagittal", agonist: "Quadriceps", antagonist: "Hamstrings" },
+      {
+        action: "Flexion",
+        plane: "sagittal",
+        agonist: "Hamstrings",
+        antagonist: "Quadriceps",
+        agonists: ["hamstrings"],
+        antagonists: ["quadriceps"],
+      },
+      {
+        action: "Extension",
+        plane: "sagittal",
+        agonist: "Quadriceps",
+        antagonist: "Hamstrings",
+        agonists: ["quadriceps"],
+        antagonists: ["hamstrings"],
+      },
     ],
   },
   ankle: {
@@ -146,8 +237,22 @@ export const JOINTS = {
       { bone: "fibula", name: "Fibula" },
     ],
     actions: [
-      { action: "Plantar-flexion", plane: "sagittal", agonist: "Gastrocnemius", antagonist: "Tibialis anterior" },
-      { action: "Dorsi-flexion", plane: "sagittal", agonist: "Tibialis anterior", antagonist: "Gastrocnemius" },
+      {
+        action: "Plantar-flexion",
+        plane: "sagittal",
+        agonist: "Gastrocnemius",
+        antagonist: "Tibialis anterior",
+        agonists: ["gastrocnemius"],
+        antagonists: ["tibialis-anterior"],
+      },
+      {
+        action: "Dorsi-flexion",
+        plane: "sagittal",
+        agonist: "Tibialis anterior",
+        antagonist: "Gastrocnemius",
+        agonists: ["tibialis-anterior"],
+        antagonists: ["gastrocnemius"],
+      },
     ],
   },
 } as const satisfies Record<string, Joint>;

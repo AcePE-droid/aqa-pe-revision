@@ -46,19 +46,25 @@ bought from Z-Anatomy.
 
 ## Changes made
 
-- Reduced to the bones of the skeleton. Left out: nasal cartilages, the
-  frontal and sphenoid sinuses, the ear ossicles, the hyoid, the costal
-  cartilages and the sesamoid bones of the foot, along with every
-  non-skeletal system.
+- Reduced to the bones of the skeleton and the muscles on the AQA A-level
+  PE specification. Left out: nasal cartilages, the frontal and sphenoid
+  sinuses, the ear ossicles, the hyoid, the costal cartilages, the sesamoid
+  bones of the foot, every other muscle, fascia, and every other system.
 - Grouped bones merged into one mesh each: the cranium (with the upper
   teeth), the mandible (with the lower teeth), each region of the spine,
   the sternum, and per side the ribs, carpals, metacarpals, tarsals,
   metatarsals and the phalanges of each hand and foot.
+- Muscles merged into the groups the specification uses, per side: the
+  biceps and triceps heads, the pectoralis major's parts, the iliacus and
+  psoas major (iliopsoas), the three adductors, the four quadriceps, the
+  four hamstrings and both heads of the gastrocnemius. The deltoid stays
+  split into its anterior, middle and posterior parts.
 - Pin positions for the ischium taken from Z-Anatomy's ischium label point
   on the right hip bone, mirrored for the left, into `landmarks.json`.
 - Joint marker positions computed from where each joint's bones meet, into
   `joint-centres.json`.
 - Meshes decimated to a per-structure vertex limit (3,000 by default, more
-  for the cranium, mandible, thoracic vertebrae and ribs).
+  for the cranium, mandible, thoracic vertebrae, ribs, latissimus dorsi,
+  quadriceps and hamstrings).
 - Materials, labels and every other structure removed; geometry baked to
   world space and exported as meshopt-compressed glTF.

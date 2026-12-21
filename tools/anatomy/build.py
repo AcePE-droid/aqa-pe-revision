@@ -127,6 +127,55 @@ STRUCTURES = {
         **paired("metatarsals", [f"{n} metatarsal bone" for n in ORDINALS]),
         **paired("foot-phalanges", phalanges("foot")),
     },
+    # Only the muscles on the spec: the main agonists and antagonists for the
+    # shoulder, elbow, hip, knee and ankle actions, as the notes name them.
+    # Groups the notes treat as one (quadriceps, hamstrings, adductors,
+    # iliopsoas, pectorals) become one clickable mesh per side. The deltoid is
+    # the other way round: the notes name its anterior, middle and posterior
+    # parts separately, and Z-Anatomy splits it the same way (clavicular,
+    # acromial and scapular spinal parts). "Deltoid fascia" is connective
+    # tissue and stays out.
+    "muscles": {
+        **paired("anterior-deltoid", ["Clavicular part of deltoid muscle"]),
+        **paired("middle-deltoid", ["Acromial part of deltoid muscle"]),
+        **paired("posterior-deltoid", ["Scapular spinal part of deltoid muscle"]),
+        **paired("supraspinatus", ["Supraspinatus muscle"]),
+        **paired("latissimus-dorsi", ["Latissimus dorsi muscle"]),
+        **paired(
+            "pectorals",
+            [
+                "Clavicular head of pectoralis major muscle",
+                "Sternocostal head of pectoralis major muscle",
+                "(Abdominal part of pectoralis major muscle)",
+            ],
+        ),
+        **paired("biceps", ["Long head of biceps brachii", "Short head of biceps brachii"]),
+        **paired(
+            "triceps",
+            ["Long head of triceps brachii", "Lateral head of triceps brachii", "Medial head of triceps brachii"],
+        ),
+        **paired("iliopsoas", ["Iliacus muscle", "Psoas major"]),
+        **paired("gluteus-maximus", ["Gluteus maximus muscle"]),
+        **paired("gluteus-medius", ["Gluteus medius muscle"]),
+        **paired("gluteus-minimus", ["Gluteus minimus muscle"]),
+        **paired("tensor-fascia-latae", ["Tensor fasciae latae"]),
+        **paired("adductors", ["Adductor longus", "Adductor brevis", "Adductor magnus"]),
+        **paired(
+            "quadriceps",
+            ["Rectus femoris muscle", "Vastus lateralis muscle", "Vastus medialis muscle", "Vastus intermedius muscle"],
+        ),
+        **paired(
+            "hamstrings",
+            [
+                "Long head of biceps femoris",
+                "Short head of biceps femoris",
+                "Semitendinosus muscle",
+                "Semimembranosus muscle",
+            ],
+        ),
+        **paired("gastrocnemius", ["Lateral head of gastrocnemius", "Medial head of gastrocnemius"]),
+        **paired("tibialis-anterior", ["Tibialis anterior muscle"]),
+    },
 }
 
 # Above its limit a node is decimated down to it. 3,000 suits a single long
@@ -141,6 +190,10 @@ MAX_VERTS = {
     "thoracic-vertebrae": 4000,
     "ribs_l": 5000,
     "ribs_r": 5000,
+    # Muscle groups of four (quadriceps, hamstrings) and the broad
+    # latissimus dorsi, which would otherwise show their facets.
+    **{f"{muscle}_{side}": 4000 for muscle in ("quadriceps", "hamstrings") for side in SIDES},
+    **{f"latissimus-dorsi_{side}": 3500 for side in SIDES},
 }
 
 
@@ -299,6 +352,9 @@ def build_node(name, sources, depsgraph, collection):
         dg = bpy.context.evaluated_depsgraph_get()
         slim = bpy.data.meshes.new_from_object(node.evaluated_get(dg), depsgraph=dg)
         node.modifiers.remove(mod)
+        # Decimating a few muscles leaves degenerate faces the glTF exporter
+        # warns about; validate() drops them and leaves a clean mesh untouched.
+        slim.validate()
         node.data = slim
         bpy.data.meshes.remove(merged)
 
