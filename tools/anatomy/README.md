@@ -41,7 +41,7 @@ impossible to click them individually. `--simplify false` because
 | Output | Notes |
 | --- | --- |
 | `public/premium/anatomy/skeleton.glb` | 44 named meshes: one per bone or bone group, per side |
-| `public/premium/anatomy/muscles.glb` | 44 named meshes: 22 spec muscles or muscle groups, per side |
+| `public/premium/anatomy/muscles.glb` | 42 named meshes: 21 spec muscles or muscle groups, per side |
 | `public/premium/anatomy/muscle-body.glb` | 2 meshes, not clickable: every other muscle (`body-muscles`) and tendon (`body-tendons`), so the muscle view is a whole body |
 | `components/premium/anatomy/landmarks.json` | Pin positions for parts that aren't separate meshes (the ischium) |
 | `components/premium/anatomy/joint-centres.json` | Marker positions for the five spec joints, each side |

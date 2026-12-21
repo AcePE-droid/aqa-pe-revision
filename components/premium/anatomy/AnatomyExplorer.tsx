@@ -5,11 +5,11 @@
 //
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bounds, Html, OrbitControls, useBounds, useGLTF, useProgress } from "@react-three/drei";
 import * as THREE from "three";
-import { RotateCcw } from "lucide-react";
+import { ChevronRight, RotateCcw } from "lucide-react";
 import {
   BONES,
   LANDMARKS,
@@ -53,7 +53,7 @@ const TENDON = "#ebe3d5";
 const SELECTED = "#f59e0b"; // amber-500, premium's accent
 const ANTAGONIST = "#736aec";
 // How strongly a lit muscle shows through whatever covers it, so a deep one
-// (gluteus minimus under gluteus medius, supraspinatus under the trapezius)
+// (gluteus minimus under gluteus medius, pectoralis minor under major)
 // or one on the far side of the body can still be seen.
 const XRAY_OPACITY = 0.45;
 // A landmark's bone gets only a pale tint: lighting all of the hip bone up in
@@ -432,6 +432,71 @@ function Chip({ label, active, onClick }: { label: string; active: boolean; onCl
 
 const PANEL_HEADING = "text-xs font-semibold uppercase tracking-wide text-slate-500";
 
+type ListItem = { key: string; label: string; active: boolean; onPick: () => void; indent?: boolean };
+
+// Quiet rows rather than a cloud of buttons: the selected one gets a thin
+// amber bar. Padding classes are written out in full for Tailwind.
+function ItemList({ id, items, nested }: { id?: string; items: ListItem[]; nested: boolean }) {
+  return (
+    <ul id={id} className={`space-y-0.5 ${nested ? "pb-2" : "mt-2"}`}>
+      {items.map((item) => (
+        <li key={item.key}>
+          <button
+            type="button"
+            aria-pressed={item.active}
+            onClick={item.onPick}
+            className={`flex min-h-[36px] w-full items-center rounded-r-md border-l-2 py-1.5 pr-2 text-left text-sm transition-colors ${
+              item.indent ? "pl-10" : nested ? "pl-7" : "pl-3"
+            } ${
+              item.active
+                ? "border-amber-500 bg-amber-50/70 font-medium text-slate-900"
+                : "border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            }`}
+          >
+            {item.label}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A region of the body that opens to list its bones or muscles. */
+function Region({
+  name,
+  items,
+  open,
+  onToggle,
+}: {
+  name: string;
+  items: ListItem[];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const id = useId();
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+        className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-sm font-medium text-slate-900"
+      >
+        <span className="flex items-center gap-2">
+          <ChevronRight
+            className={`h-4 w-4 text-slate-400 transition-transform ${open ? "rotate-90" : ""}`}
+            aria-hidden="true"
+          />
+          {name}
+        </span>
+        <span className="text-xs tabular-nums text-slate-400">{items.length}</span>
+      </button>
+      {open && <ItemList id={id} items={items} nested />}
+    </li>
+  );
+}
+
 // Literal classes, for the same reason as LABEL_OFFSETS. bg-blue-600 is the
 // site's violet, matching ANTAGONIST on the model.
 const DOT = {
@@ -617,9 +682,22 @@ export default function AnatomyExplorer() {
   const [resetKey, setResetKey] = useState(0);
   const pressedAt = useRef<[number, number]>([0, 0]);
 
+  // Which region of each list is open. Selecting something, on the model or
+  // in the panel, opens its region so the highlighted row is in view.
+  const [openBones, setOpenBones] = useState<string | null>(null);
+  const [openMuscles, setOpenMuscles] = useState<string | null>(null);
+  const selectSkeleton = (sel: SkeletonSelection | null) => {
+    if (sel?.kind === "bone") setOpenBones(BONES[sel.id].region);
+    setSkeletonSel(sel);
+  };
+  const selectMuscle = (sel: MuscleSelection | null) => {
+    if (sel) setOpenMuscles(MUSCLES[sel.id].region);
+    setMuscleSel(sel);
+  };
+
   const clear = () => (view === "skeleton" ? setSkeletonSel(null) : setMuscleSel(null));
-  const pickBone = (node: ParsedNode) => node.kind === "bone" && setSkeletonSel(node);
-  const pickMuscle = (node: ParsedNode) => node.kind === "muscle" && setMuscleSel(node);
+  const pickBone = (node: ParsedNode) => node.kind === "bone" && selectSkeleton(node);
+  const pickMuscle = (node: ParsedNode) => node.kind === "muscle" && selectMuscle(node);
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_20rem]">
@@ -679,7 +757,7 @@ export default function AnatomyExplorer() {
           {skeletonLoaded && view === "skeleton" && (
             <>
               <LandmarkPins selection={skeletonSel} />
-              {showJoints && <JointMarkers selection={skeletonSel} onSelect={setSkeletonSel} />}
+              {showJoints && <JointMarkers selection={skeletonSel} onSelect={selectSkeleton} />}
             </>
           )}
           {/* Its own Suspense, outside Bounds: while the muscles load the
@@ -773,11 +851,11 @@ export default function AnatomyExplorer() {
               Clear selection
             </button>
             {selection.kind === "joint" ? (
-              <JointDetails id={selection.id} side={selection.side} onSelect={setSkeletonSel} />
+              <JointDetails id={selection.id} side={selection.side} onSelect={selectSkeleton} />
             ) : selection.kind === "muscle" ? (
               <MuscleDetails id={selection.id} />
             ) : (
-              !selection.landmark && <BoneJoints id={selection.id} side={selection.side} onSelect={setSkeletonSel} />
+              !selection.landmark && <BoneJoints id={selection.id} side={selection.side} onSelect={selectSkeleton} />
             )}
           </div>
         ) : view === "skeleton" ? (
@@ -790,7 +868,7 @@ export default function AnatomyExplorer() {
         )}
 
         {view === "skeleton" ? (
-          <div className="mt-6 space-y-4 border-t border-slate-100 pt-5">
+          <div className="mt-6 space-y-6 border-t border-slate-100 pt-5">
             {/* Joints first: they're what the specification is organised around. */}
             <section>
               <div className="flex items-center justify-between gap-3">
@@ -805,80 +883,86 @@ export default function AnatomyExplorer() {
                   Show on model
                 </label>
               </div>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {JOINT_IDS.map((id) => {
+              <ItemList
+                nested={false}
+                items={JOINT_IDS.map((id) => {
                   const active = skeletonSel?.kind === "joint" && skeletonSel.id === id;
+                  return {
+                    key: id,
+                    label: JOINTS[id].name,
+                    active,
+                    onPick: () => selectSkeleton(active ? null : { kind: "joint", id, side: null }),
+                  };
+                })}
+              />
+            </section>
+
+            {/* Bones by region, head to toe. A landmark sits straight after
+                its bone, indented. */}
+            <section>
+              <h3 className={PANEL_HEADING}>Bones</h3>
+              <ul className="mt-1 divide-y divide-slate-100">
+                {REGIONS.map((region) => {
+                  const bone = skeletonSel?.kind === "bone" ? skeletonSel : null;
+                  const items: ListItem[] = region.bones.flatMap((id) => {
+                    const active = bone?.id === id && !bone.landmark;
+                    return [
+                      {
+                        key: id,
+                        label: BONES[id].name,
+                        active,
+                        onPick: () => selectSkeleton(active ? null : { kind: "bone", id, side: null }),
+                      },
+                      ...landmarksOn(id).map((landmark) => {
+                        const landmarkActive = bone?.landmark === landmark;
+                        return {
+                          key: landmark,
+                          label: LANDMARKS[landmark].name,
+                          active: landmarkActive,
+                          indent: true,
+                          onPick: () =>
+                            selectSkeleton(landmarkActive ? null : { kind: "bone", id, side: null, landmark }),
+                        };
+                      }),
+                    ];
+                  });
                   return (
-                    <li key={id}>
-                      <Chip
-                        label={JOINTS[id].name}
-                        active={active}
-                        onClick={() => setSkeletonSel(active ? null : { kind: "joint", id, side: null })}
-                      />
-                    </li>
+                    <Region
+                      key={region.name}
+                      name={region.name}
+                      items={items}
+                      open={openBones === region.name}
+                      onToggle={() => setOpenBones(openBones === region.name ? null : region.name)}
+                    />
                   );
                 })}
               </ul>
             </section>
-
-            {/* Bones grouped head to toe: 25 in one undivided cloud of chips is
-                hard to scan. A landmark's chip sits straight after its bone's. */}
-            {REGIONS.map((region) => (
-              <section key={region.name}>
-                <h3 className={PANEL_HEADING}>{region.name}</h3>
-                <ul className="mt-2 flex flex-wrap gap-2">
-                  {region.bones.flatMap((id) => {
-                    const bone = skeletonSel?.kind === "bone" ? skeletonSel : null;
-                    const chips: { key: string; label: string; active: boolean; pick: BoneSelection }[] = [
-                      {
-                        key: id,
-                        label: BONES[id].name,
-                        active: bone?.id === id && !bone.landmark,
-                        pick: { kind: "bone", id, side: null },
-                      },
-                      ...landmarksOn(id).map((landmark) => ({
-                        key: landmark,
-                        label: LANDMARKS[landmark].name,
-                        active: bone?.landmark === landmark,
-                        pick: { kind: "bone" as const, id, side: null, landmark },
-                      })),
-                    ];
-                    return chips.map((chip) => (
-                      <li key={chip.key}>
-                        <Chip
-                          label={chip.label}
-                          active={chip.active}
-                          onClick={() => setSkeletonSel(chip.active ? null : chip.pick)}
-                        />
-                      </li>
-                    ));
-                  })}
-                </ul>
-              </section>
-            ))}
           </div>
         ) : (
-          <div className="mt-6 space-y-4 border-t border-slate-100 pt-5">
-            {/* The spec muscles, grouped head to toe like the bones. */}
-            {MUSCLE_REGIONS.map((region) => (
-              <section key={region.name}>
-                <h3 className={PANEL_HEADING}>{region.name}</h3>
-                <ul className="mt-2 flex flex-wrap gap-2">
-                  {region.muscles.map((id) => {
-                    const active = muscleSel?.id === id;
-                    return (
-                      <li key={id}>
-                        <Chip
-                          label={MUSCLES[id].name}
-                          active={active}
-                          onClick={() => setMuscleSel(active ? null : { kind: "muscle", id, side: null })}
-                        />
-                      </li>
-                    );
-                  })}
-                </ul>
-              </section>
-            ))}
+          <div className="mt-6 border-t border-slate-100 pt-5">
+            <section>
+              <h3 className={PANEL_HEADING}>Muscles</h3>
+              <ul className="mt-1 divide-y divide-slate-100">
+                {MUSCLE_REGIONS.map((region) => (
+                  <Region
+                    key={region.name}
+                    name={region.name}
+                    items={region.muscles.map((id) => {
+                      const active = muscleSel?.id === id;
+                      return {
+                        key: id,
+                        label: MUSCLES[id].name,
+                        active,
+                        onPick: () => selectMuscle(active ? null : { kind: "muscle", id, side: null }),
+                      };
+                    })}
+                    open={openMuscles === region.name}
+                    onToggle={() => setOpenMuscles(openMuscles === region.name ? null : region.name)}
+                  />
+                ))}
+              </ul>
+            </section>
           </div>
         )}
       </aside>

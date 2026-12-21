@@ -8,7 +8,9 @@
 // pairs). A group the notes treat as one (quadriceps, hamstrings, iliopsoas)
 // is one structure here too; the adductors are split into longus, brevis
 // and magnus, as the diagram labels them. The notes' "pectorals" is the
-// pectoralis major.
+// pectoralis major. The supraspinatus, which the notes pair with the middle
+// deltoid, is deliberately not a clickable muscle; the joint text still
+// names it.
 //
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
@@ -18,7 +20,6 @@ export const MUSCLES = {
   "anterior-deltoid": { name: "Anterior deltoid", region: "Shoulder and chest" },
   "middle-deltoid": { name: "Middle deltoid", region: "Shoulder and chest" },
   "posterior-deltoid": { name: "Posterior deltoid", region: "Shoulder and chest" },
-  supraspinatus: { name: "Supraspinatus", region: "Shoulder and chest" },
   "latissimus-dorsi": { name: "Latissimus dorsi", region: "Shoulder and chest" },
   "pectoralis-major": { name: "Pectoralis major", region: "Shoulder and chest" },
   "pectoralis-minor": { name: "Pectoralis minor", region: "Shoulder and chest" },

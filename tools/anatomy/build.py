@@ -140,12 +140,12 @@ STRUCTURES = {
     # the other way round: the notes name its anterior, middle and posterior
     # parts separately, and Z-Anatomy splits it the same way (clavicular,
     # acromial and scapular spinal parts). "Deltoid fascia" is connective
-    # tissue and stays out.
+    # tissue and stays out. The supraspinatus is left to the muscle body (not
+    # clickable): the explorer leaves it out of the clickable muscles.
     "muscles": {
         **paired("anterior-deltoid", ["Clavicular part of deltoid muscle"]),
         **paired("middle-deltoid", ["Acromial part of deltoid muscle"]),
         **paired("posterior-deltoid", ["Scapular spinal part of deltoid muscle"]),
-        **paired("supraspinatus", ["Supraspinatus muscle"]),
         **paired("latissimus-dorsi", ["Latissimus dorsi muscle"]),
         **paired(
             "pectoralis-major",

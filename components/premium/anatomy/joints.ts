@@ -5,6 +5,9 @@
 // articulating bones" and "Agonist and antagonist muscles"), so the explorer
 // says exactly what the course says. Change the notes and this together.
 //
+// "Middle deltoid / supraspinatus" lights up only the middle deltoid: the
+// supraspinatus isn't a clickable muscle in the explorer.
+//
 // "Pectorals" lights up the pectoralis major, and "Adductors" the adductor
 // longus, brevis and magnus.
 //
@@ -90,7 +93,7 @@ export const JOINTS = {
         plane: "frontal",
         agonist: "Middle deltoid / supraspinatus",
         antagonist: "Posterior deltoid / latissimus dorsi",
-        agonists: ["middle-deltoid", "supraspinatus"],
+        agonists: ["middle-deltoid"],
         antagonists: ["posterior-deltoid", "latissimus-dorsi"],
       },
       {
@@ -99,7 +102,7 @@ export const JOINTS = {
         agonist: "Posterior deltoid / latissimus dorsi",
         antagonist: "Middle deltoid / supraspinatus",
         agonists: ["posterior-deltoid", "latissimus-dorsi"],
-        antagonists: ["middle-deltoid", "supraspinatus"],
+        antagonists: ["middle-deltoid"],
       },
       {
         action: "Horizontal abduction",
