@@ -51,3 +51,6 @@ next-env.d.ts
 /.claude/settings.local.json
 /.claude/skills/
 /.claude/launch.json
+
+# Intermediate output of tools/anatomy/build.py, before compression
+/public/premium/anatomy/*.raw.glb
