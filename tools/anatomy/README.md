@@ -19,17 +19,20 @@ python3 -m venv ~/bpy-venv
 ~/bpy-venv/bin/python tools/anatomy/build.py /path/to/Z-Anatomy/Startup.blend
 ```
 
-That writes `public/premium/anatomy/skeleton.raw.glb`. Compress it:
+That writes `public/premium/anatomy/skeleton.raw.glb`, `muscles.raw.glb`
+and `muscle-body.raw.glb`. Compress each:
 
 ```bash
-npx @gltf-transform/cli optimize \
-  public/premium/anatomy/skeleton.raw.glb public/premium/anatomy/skeleton.glb \
-  --compress meshopt --simplify false --join false --instance false
-rm public/premium/anatomy/skeleton.raw.glb
+for layer in skeleton muscles muscle-body; do
+  npx @gltf-transform/cli optimize \
+    public/premium/anatomy/$layer.raw.glb public/premium/anatomy/$layer.glb \
+    --compress meshopt --simplify false --join false --instance false
+  rm public/premium/anatomy/$layer.raw.glb
+done
 ```
 
 **`--join false` is load-bearing.** By default `optimize` merges meshes to
-cut draw calls, which would fuse every bone into one object and make it
+cut draw calls, which would fuse every bone (or muscle) into one object and make it
 impossible to click them individually. `--simplify false` because
 `build.py` has already decimated what needs it.
 
@@ -38,6 +41,8 @@ impossible to click them individually. `--simplify false` because
 | Output | Notes |
 | --- | --- |
 | `public/premium/anatomy/skeleton.glb` | 44 named meshes: one per bone or bone group, per side |
+| `public/premium/anatomy/muscles.glb` | 42 named meshes: 21 spec muscles or muscle groups, per side |
+| `public/premium/anatomy/muscle-body.glb` | 2 meshes, not clickable: every other muscle (`body-muscles`) and tendon (`body-tendons`), so the muscle view is a whole body |
 | `components/premium/anatomy/landmarks.json` | Pin positions for parts that aren't separate meshes (the ischium) |
 | `components/premium/anatomy/joint-centres.json` | Marker positions for the five spec joints, each side |
 
@@ -45,7 +50,8 @@ Each joint marker sits at the middle of the zone where that joint's two main
 bones come within a few millimetres of each other (`JOINT_BONES` in
 `build.py`), measured separately on each side. The facts about each joint -
 type, articulating bones, agonists and antagonists - are not generated: they
-live in `components/premium/anatomy/joints.ts`, taken from the notes.
+live in `components/premium/anatomy/joints.ts`, taken from the notes, with
+the muscles themselves listed in `muscles.ts`.
 
 The ischium pin comes from Z-Anatomy's own ischium label, which sits on the
 right hip bone only; the left pin is that point mirrored. The build checks

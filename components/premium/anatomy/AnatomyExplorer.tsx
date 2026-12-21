@@ -5,11 +5,11 @@
 //
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
-import { Suspense, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bounds, Html, OrbitControls, useBounds, useGLTF, useProgress } from "@react-three/drei";
 import * as THREE from "three";
-import { RotateCcw } from "lucide-react";
+import { ChevronRight, RotateCcw } from "lucide-react";
 import {
   BONES,
   LANDMARKS,
@@ -18,14 +18,23 @@ import {
   parseNodeName,
   selectionLabel,
   type BoneId,
+  type BoneSelection,
+  type JointSelection,
+  type MuscleSelection,
+  type ParsedNode,
   type Selection,
   type Side,
 } from "./structures";
 import { JOINTS, JOINT_IDS, JOINT_TYPES, PLANES, jointsOf, type JointId, type Plane } from "./joints";
+import { MUSCLES, MUSCLE_REGIONS, partnersOf, rolesOf, type MuscleId } from "./muscles";
 import landmarkPoints from "./landmarks.json";
 import jointCentres from "./joint-centres.json";
 
-const MODEL_URL = "/premium/anatomy/skeleton.glb";
+const SKELETON_URL = "/premium/anatomy/skeleton.glb";
+// The muscle view: the clickable spec muscles, and every other muscle and
+// tendon around them so it looks like a whole body (muscle-body.glb).
+const MUSCLES_URL = "/premium/anatomy/muscles.glb";
+const BODY_URL = "/premium/anatomy/muscle-body.glb";
 
 // useGLTF(url, draco, meshopt). Draco off: its default decoder is fetched
 // from a Google CDN, and the model doesn't use it. Meshopt on: that's how
@@ -35,10 +44,21 @@ const MESHOPT = true;
 
 const BONE = "#e9dfc9";
 const BONE_HOVER = "#fbf4e4";
+const MUSCLE = "#b4574c";
+const MUSCLE_HOVER = "#cd6f63";
+const TENDON = "#ebe3d5";
+// Amber marks what's selected; violet (the site highlight, --color-blue-600)
+// marks a selected muscle's antagonistic partners. The legend's dots use the
+// matching bg-amber-500 and bg-blue-600.
 const SELECTED = "#f59e0b"; // amber-500, premium's accent
+const ANTAGONIST = "#736aec";
+// How strongly a lit muscle shows through whatever covers it, so a deep one
+// (gluteus minimus under gluteus medius, pectoralis minor under major)
+// or one on the far side of the body can still be seen.
+const XRAY_OPACITY = 0.45;
 // A landmark's bone gets only a pale tint: lighting all of the hip bone up in
 // full amber for "Ischium" would say the whole bone is the ischium.
-const LANDMARK_BONE = "#f3dcae";
+const SOFT_BONE = "#f3dcae";
 
 // A pointer that moves further than this between press and release was a
 // drag to rotate, not a click - so it neither selects nor clears.
@@ -53,17 +73,30 @@ function point(source: Record<string, number[]>, key: string): Point | null {
   return p?.length === 3 ? [p[0], p[1], p[2]] : null;
 }
 
-/** "full" for a selected bone or a selected joint's bones, "soft" for a landmark's bone. */
-function tintFor(node: string, sel: Selection | null): "full" | "soft" | null {
+type Tint = "selected" | "antagonist" | "soft" | null;
+
+/**
+ * How a node is lit for the current selection: "selected" (amber) for the
+ * selected bone or muscle, or a joint's bones; "antagonist" (violet) for a
+ * selected muscle's partners; "soft" for a landmark's bone.
+ */
+function tintFor(node: string, sel: Selection | null): Tint {
   if (!sel) return null;
   const parsed = parseNodeName(node);
   if (!parsed) return null;
   if (sel.side !== null && parsed.side !== null && parsed.side !== sel.side) return null;
-  if (sel.kind === "joint") {
-    return JOINTS[sel.id].bones.some((b) => b.bone === parsed.id) ? "full" : null;
+  switch (sel.kind) {
+    case "bone":
+      if (parsed.kind !== "bone" || parsed.id !== sel.id) return null;
+      return sel.landmark ? "soft" : "selected";
+    case "muscle":
+      if (parsed.kind !== "muscle") return null;
+      if (parsed.id === sel.id) return "selected";
+      return partnersOf(sel.id).includes(parsed.id) ? "antagonist" : null;
+    case "joint":
+      if (parsed.kind !== "bone") return null;
+      return JOINTS[sel.id].bones.some((b) => b.bone === parsed.id) ? "selected" : null;
   }
-  if (parsed.id !== sel.id) return null;
-  return sel.landmark ? "soft" : "full";
 }
 
 /** Whether a joint marker on `side` is part of the current selection. */
@@ -71,39 +104,111 @@ function jointSelected(id: JointId, side: Side, sel: Selection | null): boolean 
   return sel?.kind === "joint" && sel.id === id && (sel.side === null || sel.side === side);
 }
 
-function Skeleton({
+const LAYERS = {
+  skeleton: { url: SKELETON_URL, base: () => BONE, hover: BONE_HOVER, roughness: 0.7, xray: false },
+  // xray: a lit muscle also shows through what's in front of it.
+  muscles: { url: MUSCLES_URL, base: () => MUSCLE, hover: MUSCLE_HOVER, roughness: 0.55, xray: true },
+  // Two meshes: "body-tendons" (tendons, aponeuroses) and "body-muscles".
+  body: {
+    url: BODY_URL,
+    base: (node: string) => (node === "body-tendons" ? TENDON : MUSCLE),
+    hover: MUSCLE_HOVER,
+    roughness: 0.55,
+    xray: false,
+  },
+} as const;
+
+// One model: the skeleton, the spec muscles, or the muscle body around them.
+// A layer that isn't `interactive` still catches clicks, so a click on the
+// muscle body (or a bone showing through it) does nothing rather than
+// selecting a spec muscle hidden behind it, or clearing the selection.
+function Layer({
+  layer,
   selection,
   onSelect,
+  interactive = true,
+  onLoaded,
 }: {
+  layer: keyof typeof LAYERS;
   selection: Selection | null;
-  onSelect: (sel: Selection) => void;
+  onSelect?: (node: ParsedNode) => void;
+  interactive?: boolean;
+  onLoaded?: () => void;
 }) {
-  const { scene } = useGLTF(MODEL_URL, DRACO, MESHOPT);
+  const { url, base, hover, roughness, xray } = LAYERS[layer];
+  const { scene } = useGLTF(url, DRACO, MESHOPT);
   const [hovered, setHovered] = useState<string | null>(null);
 
-  // A material per mesh, so one bone can change colour without the rest.
+  useEffect(() => onLoaded?.(), [onLoaded]);
+
+  // A material per mesh, so one structure can change colour without the rest.
   const meshes = useMemo(() => {
     const found: THREE.Mesh[] = [];
     scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) found.push(obj as THREE.Mesh);
     });
     for (const mesh of found) {
-      mesh.material = new THREE.MeshStandardMaterial({ color: BONE, roughness: 0.7, metalness: 0 });
+      mesh.material = new THREE.MeshStandardMaterial({ color: base(mesh.name), roughness, metalness: 0 });
     }
     return found;
-  }, [scene]);
+  }, [scene, base, roughness]);
+
+  // For an xray layer, a see-through copy of each mesh drawn after everything
+  // else and ignoring depth, shown only while the mesh is lit: where the
+  // muscle is in plain view it just sits on top of the same colour, and
+  // where it's covered it shows through as a glow. It shares the mesh's
+  // geometry, so it costs no extra download.
+  const overlays = useMemo(() => {
+    const made = new Map<THREE.Mesh, THREE.Mesh>();
+    if (!xray) return made;
+    for (const mesh of meshes) {
+      const overlay = new THREE.Mesh(
+        mesh.geometry,
+        new THREE.MeshStandardMaterial({
+          roughness,
+          metalness: 0,
+          transparent: true,
+          opacity: XRAY_OPACITY,
+          depthTest: false,
+          depthWrite: false,
+        }),
+      );
+      overlay.renderOrder = 10;
+      overlay.visible = false;
+      overlay.raycast = () => {}; // clicks go to the real mesh
+      mesh.add(overlay);
+      made.set(mesh, overlay);
+    }
+    return made;
+  }, [meshes, xray, roughness]);
+
+  useEffect(
+    () => () => {
+      for (const [mesh, overlay] of overlays) mesh.remove(overlay);
+    },
+    [overlays],
+  );
 
   useEffect(() => {
     for (const mesh of meshes) {
       const material = mesh.material as THREE.MeshStandardMaterial;
       const tint = tintFor(mesh.name, selection);
-      material.color.set(
-        tint === "full" ? SELECTED : tint === "soft" ? LANDMARK_BONE : mesh.name === hovered ? BONE_HOVER : BONE,
-      );
-      material.emissive.set(tint === "full" ? SELECTED : "#000000");
-      material.emissiveIntensity = tint === "full" ? 0.25 : 0;
+      const lit = tint === "selected" ? SELECTED : tint === "antagonist" ? ANTAGONIST : null;
+      const hovering = interactive && mesh.name === hovered;
+      material.color.set(lit ?? (tint === "soft" ? SOFT_BONE : hovering ? hover : base(mesh.name)));
+      material.emissive.set(lit ?? "#000000");
+      material.emissiveIntensity = lit ? 0.25 : 0;
+
+      const overlay = overlays.get(mesh);
+      if (overlay) {
+        overlay.visible = lit !== null;
+        const overlayMaterial = overlay.material as THREE.MeshStandardMaterial;
+        overlayMaterial.color.set(lit ?? base(mesh.name));
+        overlayMaterial.emissive.set(lit ?? "#000000");
+        overlayMaterial.emissiveIntensity = 0.4;
+      }
     }
-  }, [meshes, selection, hovered]);
+  }, [meshes, overlays, selection, hovered, interactive, base, hover]);
 
   useEffect(() => () => void (document.body.style.cursor = ""), []);
 
@@ -112,14 +217,14 @@ function Skeleton({
       object={scene}
       onClick={(e: ThreeEvent<globalThis.MouseEvent>) => {
         e.stopPropagation();
-        if (e.delta > CLICK_SLOP_PX) return;
+        if (!interactive || e.delta > CLICK_SLOP_PX) return;
         const parsed = parseNodeName(e.object.name);
-        if (parsed) onSelect({ kind: "bone", ...parsed });
+        if (parsed) onSelect?.(parsed);
       }}
       onPointerOver={(e: ThreeEvent<globalThis.PointerEvent>) => {
         e.stopPropagation();
         setHovered(e.object.name);
-        document.body.style.cursor = "pointer";
+        document.body.style.cursor = interactive ? "pointer" : "";
       }}
       onPointerOut={() => {
         setHovered(null);
@@ -129,7 +234,9 @@ function Skeleton({
   );
 }
 
-useGLTF.preload(MODEL_URL, DRACO, MESHOPT);
+useGLTF.preload(SKELETON_URL, DRACO, MESHOPT);
+// The muscle files (~2.2 MB together) load when the Muscles view is first
+// opened, not with the page: not everyone will open it.
 
 /**
  * For each labelled point, whether its label should sit on the left. Labels
@@ -229,7 +336,7 @@ function JointMarkers({
   onSelect,
 }: {
   selection: Selection | null;
-  onSelect: (sel: Selection) => void;
+  onSelect: (sel: JointSelection) => void;
 }) {
   const markers = useMemo(
     () =>
@@ -325,7 +432,112 @@ function Chip({ label, active, onClick }: { label: string; active: boolean; onCl
 
 const PANEL_HEADING = "text-xs font-semibold uppercase tracking-wide text-slate-500";
 
-function JointDetails({ id, side, onSelect }: { id: JointId; side: Side | null; onSelect: (sel: Selection) => void }) {
+type ListItem = { key: string; label: string; active: boolean; onPick: () => void; indent?: boolean };
+
+// Quiet rows rather than a cloud of buttons: the selected one gets a thin
+// amber bar. Padding classes are written out in full for Tailwind.
+function ItemList({ id, items, nested }: { id?: string; items: ListItem[]; nested: boolean }) {
+  return (
+    <ul id={id} className={`space-y-0.5 ${nested ? "pb-2" : "mt-2"}`}>
+      {items.map((item) => (
+        <li key={item.key}>
+          <button
+            type="button"
+            aria-pressed={item.active}
+            onClick={item.onPick}
+            className={`flex min-h-[36px] w-full items-center rounded-r-md border-l-2 py-1.5 pr-2 text-left text-sm transition-colors ${
+              item.indent ? "pl-10" : nested ? "pl-7" : "pl-3"
+            } ${
+              item.active
+                ? "border-amber-500 bg-amber-50/70 font-medium text-slate-900"
+                : "border-transparent text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            }`}
+          >
+            {item.label}
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A region of the body that opens to list its bones or muscles. */
+function Region({
+  name,
+  items,
+  open,
+  onToggle,
+}: {
+  name: string;
+  items: ListItem[];
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const id = useId();
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={onToggle}
+        className="flex min-h-[44px] w-full items-center justify-between gap-3 text-left text-sm font-medium text-slate-900"
+      >
+        <span className="flex items-center gap-2">
+          <ChevronRight
+            className={`h-4 w-4 text-slate-400 transition-transform ${open ? "rotate-90" : ""}`}
+            aria-hidden="true"
+          />
+          {name}
+        </span>
+        <span className="text-xs tabular-nums text-slate-400">{items.length}</span>
+      </button>
+      {open && <ItemList id={id} items={items} nested />}
+    </li>
+  );
+}
+
+// Literal classes, for the same reason as LABEL_OFFSETS. bg-blue-600 is the
+// site's violet, matching ANTAGONIST on the model.
+const DOT = {
+  selected: "bg-amber-500",
+  antagonist: "bg-blue-600",
+} as const;
+
+function Dot({ tone }: { tone: keyof typeof DOT }) {
+  return <span aria-hidden="true" className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${DOT[tone]}`} />;
+}
+
+/** What the colours mean, shown in the muscle view while a muscle is selected. */
+function Legend({ partners }: { partners: boolean }) {
+  return (
+    <div className="pointer-events-none absolute bottom-9 left-3 space-y-1 rounded-lg bg-brand-ink/80 px-3 py-2 text-xs text-slate-200 backdrop-blur">
+      <p className="flex items-center gap-2">
+        <Dot tone="selected" />
+        Selected muscle
+      </p>
+      {partners && (
+        <p className="flex items-center gap-2">
+          <Dot tone="antagonist" />
+          Its antagonistic partners
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** What the skeleton view can select: a bone (or landmark) or a joint. */
+type SkeletonSelection = BoneSelection | JointSelection;
+
+function JointDetails({
+  id,
+  side,
+  onSelect,
+}: {
+  id: JointId;
+  side: Side | null;
+  onSelect: (sel: SkeletonSelection) => void;
+}) {
   const joint = JOINTS[id];
   const type = JOINT_TYPES[joint.type];
   const planes = (Object.keys(PLANES) as Plane[]).filter((plane) => joint.actions.some((a) => a.plane === plane));
@@ -378,7 +590,15 @@ function JointDetails({ id, side, onSelect }: { id: JointId; side: Side | null; 
   );
 }
 
-function BoneJoints({ id, side, onSelect }: { id: BoneId; side: Side | null; onSelect: (sel: Selection) => void }) {
+function BoneJoints({
+  id,
+  side,
+  onSelect,
+}: {
+  id: BoneId;
+  side: Side | null;
+  onSelect: (sel: SkeletonSelection) => void;
+}) {
   const joints = jointsOf(id);
   if (joints.length === 0) return null;
   return (
@@ -402,11 +622,82 @@ function BoneJoints({ id, side, onSelect }: { id: BoneId; side: Side | null; onS
   );
 }
 
+// A muscle's part in each antagonistic pair it belongs to, by joint.
+function MuscleDetails({ id }: { id: MuscleId }) {
+  const roles = rolesOf(id);
+  if (roles.length === 0) {
+    return (
+      <p className="mt-4 text-sm text-slate-600">
+        Not one of the agonist and antagonist pairs in the notes for the shoulder, elbow, hip, knee and ankle.
+      </p>
+    );
+  }
+  return (
+    <section className="mt-4">
+      <h3 className={PANEL_HEADING}>Antagonistic pairs</h3>
+      <ul className="mt-2 divide-y divide-slate-100 rounded-lg border border-slate-200">
+        {roles.map((r) => {
+          const joint = JOINTS[r.joint];
+          const a = joint.actions[r.action];
+          return (
+            <li key={`${r.joint}-${r.action}`} className="px-3 py-2">
+              <p className="flex items-center justify-between gap-3">
+                <span className="text-sm font-medium text-slate-900">
+                  {joint.name} {a.action.charAt(0).toLowerCase() + a.action.slice(1)}
+                </span>
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold ${
+                    r.role === "agonist" ? "bg-amber-100 text-amber-800" : "bg-blue-50 text-blue-700"
+                  }`}
+                >
+                  {r.role === "agonist" ? "Agonist" : "Antagonist"}
+                </span>
+              </p>
+              <p className="mt-0.5 text-sm text-slate-600">
+                <span className="font-medium text-slate-700">{r.role === "agonist" ? "Antagonist" : "Agonist"}:</span>{" "}
+                {r.role === "agonist" ? a.antagonist : a.agonist}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+// The two views are separate: the skeleton view is bones, joints and their
+// labels; the muscle view is a whole muscle body where only the spec muscles
+// can be picked. Each keeps its own selection, so switching between them
+// never carries a label or highlight across.
+type View = "skeleton" | "muscles";
+
 export default function AnatomyExplorer() {
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [view, setView] = useState<View>("skeleton");
+  const [skeletonSel, setSkeletonSel] = useState<SkeletonSelection | null>(null);
+  const [muscleSel, setMuscleSel] = useState<MuscleSelection | null>(null);
+  const selection: Selection | null = view === "skeleton" ? skeletonSel : muscleSel;
   const [showJoints, setShowJoints] = useState(true);
+  const [skeletonLoaded, setSkeletonLoaded] = useState(false);
+  const onSkeletonLoaded = useCallback(() => setSkeletonLoaded(true), []);
   const [resetKey, setResetKey] = useState(0);
   const pressedAt = useRef<[number, number]>([0, 0]);
+
+  // Which region of each list is open. Selecting something, on the model or
+  // in the panel, opens its region so the highlighted row is in view.
+  const [openBones, setOpenBones] = useState<string | null>(null);
+  const [openMuscles, setOpenMuscles] = useState<string | null>(null);
+  const selectSkeleton = (sel: SkeletonSelection | null) => {
+    if (sel?.kind === "bone") setOpenBones(BONES[sel.id].region);
+    setSkeletonSel(sel);
+  };
+  const selectMuscle = (sel: MuscleSelection | null) => {
+    if (sel) setOpenMuscles(MUSCLES[sel.id].region);
+    setMuscleSel(sel);
+  };
+
+  const clear = () => (view === "skeleton" ? setSkeletonSel(null) : setMuscleSel(null));
+  const pickBone = (node: ParsedNode) => node.kind === "bone" && selectSkeleton(node);
+  const pickMuscle = (node: ParsedNode) => node.kind === "muscle" && selectMuscle(node);
 
   return (
     <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_20rem]">
@@ -423,30 +714,60 @@ export default function AnatomyExplorer() {
         <Canvas
           camera={{ position: [0, 1, 3], fov: 35 }}
           dpr={[1, 2]}
-          aria-label="3D model of the human skeleton with the five specification joints marked. Use the lists beside it to select a bone or joint with a keyboard."
+          aria-label={
+            view === "skeleton"
+              ? "3D model of the human skeleton with the five specification joints marked. Use the lists beside it to select a bone or joint with a keyboard."
+              : "3D model of the human muscles. Use the list beside it to select a specification muscle with a keyboard."
+          }
           role="img"
           fallback={
             <p className="p-6 text-sm text-slate-300">
-              Your browser can&rsquo;t show 3D graphics, so the explorer can&rsquo;t load here. Try
-              another browser, or turn on hardware acceleration.
+              Your browser can&rsquo;t show 3D graphics, so the explorer can&rsquo;t load here. Try another browser, or
+              turn on hardware acceleration.
             </p>
           }
           onPointerMissed={(e) => {
             const [x, y] = pressedAt.current;
-            if (Math.hypot(e.clientX - x, e.clientY - y) <= CLICK_SLOP_PX) setSelection(null);
+            if (Math.hypot(e.clientX - x, e.clientY - y) <= CLICK_SLOP_PX) clear();
           }}
         >
           <hemisphereLight args={["#ffffff", "#3b3a36", 1.1]} />
           <directionalLight position={[2, 4, 5]} intensity={1.6} />
           <directionalLight position={[-3, 2, -4]} intensity={0.7} />
+          {/* The skeleton is in both views. In the muscle view it's the bone
+              showing between muscles (knees, shins, hands, face), so it can't
+              be clicked or lit up there. */}
           <Suspense fallback={null}>
             <Bounds fit clip observe margin={1.1}>
-              <Skeleton selection={selection} onSelect={setSelection} />
+              <Layer
+                layer="skeleton"
+                selection={view === "skeleton" ? skeletonSel : null}
+                onSelect={pickBone}
+                interactive={view === "skeleton"}
+                onLoaded={onSkeletonLoaded}
+              />
               <Refit resetKey={resetKey} />
             </Bounds>
-            <LandmarkPins selection={selection} />
-            {showJoints && <JointMarkers selection={selection} onSelect={setSelection} />}
           </Suspense>
+          {/* Pins and markers mount once the skeleton is in, outside its
+              Suspense. Mounted inside it, the first of drei's Html overlays
+              came up empty on page load (React re-runs their mount effects as
+              the boundary resolves, and the old overlay's deferred unmount
+              wipes the new one), so the left shoulder marker went missing. */}
+          {skeletonLoaded && view === "skeleton" && (
+            <>
+              <LandmarkPins selection={skeletonSel} />
+              {showJoints && <JointMarkers selection={skeletonSel} onSelect={selectSkeleton} />}
+            </>
+          )}
+          {/* Its own Suspense, outside Bounds: while the muscles load the
+              skeleton stays up, and the camera doesn't jump to re-fit. */}
+          {view === "muscles" && (
+            <Suspense fallback={null}>
+              <Layer layer="muscles" selection={muscleSel} onSelect={pickMuscle} />
+              <Layer layer="body" selection={null} interactive={false} />
+            </Suspense>
+          )}
           {/* zoomToCursor: scrolling over the skull zooms into the skull. By
               default OrbitControls zooms at the centre of the body, so trying
               to look closely at a hand or the head drifts it off screen.
@@ -459,15 +780,37 @@ export default function AnatomyExplorer() {
 
         <LoadingOverlay />
 
+        <div
+          role="group"
+          aria-label="Model layer"
+          className="absolute left-3 top-3 inline-flex rounded-lg bg-white/10 p-1 backdrop-blur"
+        >
+          {(["skeleton", "muscles"] as const).map((v) => (
+            <button
+              key={v}
+              type="button"
+              aria-pressed={view === v}
+              onClick={() => setView(v)}
+              className={`min-h-[36px] rounded-md px-3 text-sm font-medium transition-colors ${
+                view === v ? "bg-white text-slate-900" : "text-white hover:bg-white/10"
+              }`}
+            >
+              {v === "skeleton" ? "Skeleton" : "Muscles"}
+            </button>
+          ))}
+        </div>
+
         {/* The selected name, inside the viewer. On a phone the side panel
             sits below the fold, so without this a tap would light a bone up
             with no visible name. aria-live so it's announced too. */}
         <p
           aria-live="polite"
-          className="pointer-events-none absolute left-3 top-3 max-w-[60%] rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-amber-950 empty:hidden"
+          className="pointer-events-none absolute left-3 top-[60px] max-w-[calc(100%-1.5rem)] rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-amber-950 empty:hidden"
         >
           {selection ? selectionLabel(selection) : ""}
         </p>
+
+        {view === "muscles" && muscleSel && <Legend partners={partnersOf(muscleSel.id).length > 0} />}
 
         <button
           type="button"
@@ -502,88 +845,126 @@ export default function AnatomyExplorer() {
             )}
             <button
               type="button"
-              onClick={() => setSelection(null)}
+              onClick={clear}
               className="mt-2 text-sm font-medium text-blue-600 hover:text-blue-700"
             >
               Clear selection
             </button>
             {selection.kind === "joint" ? (
-              <JointDetails id={selection.id} side={selection.side} onSelect={setSelection} />
+              <JointDetails id={selection.id} side={selection.side} onSelect={selectSkeleton} />
+            ) : selection.kind === "muscle" ? (
+              <MuscleDetails id={selection.id} />
             ) : (
-              !selection.landmark && <BoneJoints id={selection.id} side={selection.side} onSelect={setSelection} />
+              !selection.landmark && <BoneJoints id={selection.id} side={selection.side} onSelect={selectSkeleton} />
             )}
           </div>
-        ) : (
+        ) : view === "skeleton" ? (
           <p className="text-sm text-slate-600">Click a bone or a joint marker on the model, or pick one below.</p>
+        ) : (
+          <p className="text-sm text-slate-600">
+            Click a specification muscle on the model, or pick one below. The rest of the body is there to show
+            where they sit.
+          </p>
         )}
 
-        <div className="mt-6 space-y-4 border-t border-slate-100 pt-5">
-          {/* Joints first: they're what the specification is organised around. */}
-          <section>
-            <div className="flex items-center justify-between gap-3">
-              <h3 className={PANEL_HEADING}>Joints</h3>
-              <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
-                <input
-                  type="checkbox"
-                  checked={showJoints}
-                  onChange={(e) => setShowJoints(e.target.checked)}
-                  className="h-4 w-4 accent-amber-500"
-                />
-                Show on model
-              </label>
-            </div>
-            <ul className="mt-2 flex flex-wrap gap-2">
-              {JOINT_IDS.map((id) => {
-                const active = selection?.kind === "joint" && selection.id === id;
-                return (
-                  <li key={id}>
-                    <Chip
-                      label={JOINTS[id].name}
-                      active={active}
-                      onClick={() => setSelection(active ? null : { kind: "joint", id, side: null })}
-                    />
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
+        {view === "skeleton" ? (
+          <div className="mt-6 space-y-6 border-t border-slate-100 pt-5">
+            {/* Joints first: they're what the specification is organised around. */}
+            <section>
+              <div className="flex items-center justify-between gap-3">
+                <h3 className={PANEL_HEADING}>Joints</h3>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+                  <input
+                    type="checkbox"
+                    checked={showJoints}
+                    onChange={(e) => setShowJoints(e.target.checked)}
+                    className="h-4 w-4 accent-amber-500"
+                  />
+                  Show on model
+                </label>
+              </div>
+              <ItemList
+                nested={false}
+                items={JOINT_IDS.map((id) => {
+                  const active = skeletonSel?.kind === "joint" && skeletonSel.id === id;
+                  return {
+                    key: id,
+                    label: JOINTS[id].name,
+                    active,
+                    onPick: () => selectSkeleton(active ? null : { kind: "joint", id, side: null }),
+                  };
+                })}
+              />
+            </section>
 
-          {/* Bones grouped head to toe: 25 in one undivided cloud of chips is
-              hard to scan. A landmark's chip sits straight after its bone's. */}
-          {REGIONS.map((region) => (
-            <section key={region.name}>
-              <h3 className={PANEL_HEADING}>{region.name}</h3>
-              <ul className="mt-2 flex flex-wrap gap-2">
-                {region.bones.flatMap((id) => {
-                  const bone = selection?.kind === "bone" ? selection : null;
-                  const chips: { key: string; label: string; active: boolean; pick: Selection }[] = [
-                    {
-                      key: id,
-                      label: BONES[id].name,
-                      active: bone?.id === id && !bone.landmark,
-                      pick: { kind: "bone", id, side: null },
-                    },
-                    ...landmarksOn(id).map((landmark) => ({
-                      key: landmark,
-                      label: LANDMARKS[landmark].name,
-                      active: bone?.landmark === landmark,
-                      pick: { kind: "bone" as const, id, side: null, landmark },
-                    })),
-                  ];
-                  return chips.map((chip) => (
-                    <li key={chip.key}>
-                      <Chip
-                        label={chip.label}
-                        active={chip.active}
-                        onClick={() => setSelection(chip.active ? null : chip.pick)}
-                      />
-                    </li>
-                  ));
+            {/* Bones by region, head to toe. A landmark sits straight after
+                its bone, indented. */}
+            <section>
+              <h3 className={PANEL_HEADING}>Bones</h3>
+              <ul className="mt-1 divide-y divide-slate-100">
+                {REGIONS.map((region) => {
+                  const bone = skeletonSel?.kind === "bone" ? skeletonSel : null;
+                  const items: ListItem[] = region.bones.flatMap((id) => {
+                    const active = bone?.id === id && !bone.landmark;
+                    return [
+                      {
+                        key: id,
+                        label: BONES[id].name,
+                        active,
+                        onPick: () => selectSkeleton(active ? null : { kind: "bone", id, side: null }),
+                      },
+                      ...landmarksOn(id).map((landmark) => {
+                        const landmarkActive = bone?.landmark === landmark;
+                        return {
+                          key: landmark,
+                          label: LANDMARKS[landmark].name,
+                          active: landmarkActive,
+                          indent: true,
+                          onPick: () =>
+                            selectSkeleton(landmarkActive ? null : { kind: "bone", id, side: null, landmark }),
+                        };
+                      }),
+                    ];
+                  });
+                  return (
+                    <Region
+                      key={region.name}
+                      name={region.name}
+                      items={items}
+                      open={openBones === region.name}
+                      onToggle={() => setOpenBones(openBones === region.name ? null : region.name)}
+                    />
+                  );
                 })}
               </ul>
             </section>
-          ))}
-        </div>
+          </div>
+        ) : (
+          <div className="mt-6 border-t border-slate-100 pt-5">
+            <section>
+              <h3 className={PANEL_HEADING}>Muscles</h3>
+              <ul className="mt-1 divide-y divide-slate-100">
+                {MUSCLE_REGIONS.map((region) => (
+                  <Region
+                    key={region.name}
+                    name={region.name}
+                    items={region.muscles.map((id) => {
+                      const active = muscleSel?.id === id;
+                      return {
+                        key: id,
+                        label: MUSCLES[id].name,
+                        active,
+                        onPick: () => selectMuscle(active ? null : { kind: "muscle", id, side: null }),
+                      };
+                    })}
+                    open={openMuscles === region.name}
+                    onToggle={() => setOpenMuscles(openMuscles === region.name ? null : region.name)}
+                  />
+                ))}
+              </ul>
+            </section>
+          </div>
+        )}
       </aside>
     </div>
   );

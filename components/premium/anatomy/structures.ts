@@ -1,5 +1,6 @@
-// What each part of the 3D model is, keyed by the node names
-// tools/anatomy/build.py writes into public/premium/anatomy/*.glb.
+// What each bone in the 3D model is, keyed by the node names
+// tools/anatomy/build.py writes into public/premium/anatomy/skeleton.glb, and
+// what can be selected. The muscles are in muscles.ts.
 //
 // A node is "<id>" for a midline bone or "<id>_l" / "<id>_r" for the body's
 // own left and right. Ids use hyphens, so the side is always whatever follows
@@ -8,6 +9,7 @@
 // Licensed CC BY-SA 4.0 with the rest of this directory - see LICENSE.md.
 
 import { JOINTS, type JointId } from "./joints";
+import { MUSCLES, type MuscleId } from "./muscles";
 
 export type Side = "l" | "r";
 
@@ -79,35 +81,44 @@ export const REGIONS: { name: string; bones: BoneId[] }[] = (() => {
 })();
 
 /**
- * What's selected: a bone, or a joint. `side` is null when both sides are
- * meant. A bone selection with `landmark` means that named part of the bone
- * (the ischium) rather than the whole bone.
+ * What's selected: a bone, a muscle or a joint. `side` is null when both
+ * sides are meant. A bone selection with `landmark` means that named part of
+ * the bone (the ischium) rather than the whole bone.
  */
 export type BoneSelection = { kind: "bone"; id: BoneId; side: Side | null; landmark?: LandmarkId };
+export type MuscleSelection = { kind: "muscle"; id: MuscleId; side: Side | null };
 export type JointSelection = { kind: "joint"; id: JointId; side: Side | null };
-export type Selection = BoneSelection | JointSelection;
+export type Selection = BoneSelection | MuscleSelection | JointSelection;
 
-/** Splits a node name like "hip-bone_l" into its structure and side. */
-export function parseNodeName(node: string): { id: BoneId; side: Side | null } | null {
+/** A model node: which bone or muscle it is, and its side. */
+export type ParsedNode =
+  | { kind: "bone"; id: BoneId; side: Side | null }
+  | { kind: "muscle"; id: MuscleId; side: Side | null };
+
+/** Splits a node name like "hip-bone_l" or "biceps_r" into its structure and side. */
+export function parseNodeName(node: string): ParsedNode | null {
   const match = /^(.*)_(l|r)$/.exec(node);
   const id = match ? match[1] : node;
-  if (!(id in BONES)) return null;
-  return { id: id as BoneId, side: match ? (match[2] as Side) : null };
+  const side = match ? (match[2] as Side) : null;
+  if (id in BONES) return { kind: "bone", id: id as BoneId, side };
+  if (id in MUSCLES) return { kind: "muscle", id: id as MuscleId, side };
+  return null;
 }
 
 /**
  * "Left femur", "Femur" when both sides are meant, "Sacrum" for midline
- * bones, "Left knee joint" for joints. Names with a bracketed qualifier keep
- * it at the end: "Left phalanges (hand)".
+ * bones, "Left biceps", "Left knee joint" for joints. Names with a bracketed
+ * qualifier keep it at the end: "Left phalanges (hand)".
  */
 export function selectionLabel(sel: Selection): string {
   const name =
     sel.kind === "joint"
       ? `${JOINTS[sel.id].name} joint`
-      : sel.landmark
-        ? LANDMARKS[sel.landmark].name
-        : BONES[sel.id].name;
+      : sel.kind === "muscle"
+        ? MUSCLES[sel.id].name
+        : sel.landmark
+          ? LANDMARKS[sel.landmark].name
+          : BONES[sel.id].name;
   if (sel.side === null) return name;
-  const lower = name.charAt(0).toLowerCase() + name.slice(1);
-  return `${sel.side === "l" ? "Left" : "Right"} ${lower}`;
+  return `${sel.side === "l" ? "Left" : "Right"} ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
 }
