@@ -137,7 +137,7 @@ const FEATURES: Feature[] = [
     motif: CatastropheMotif,
     accent: ACCENTS.psychology,
     layout: "",
-    href: null,
+    href: "/premium/models-in-depth",
   },
   {
     name: "Common mistakes",
