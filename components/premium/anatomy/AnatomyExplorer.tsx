@@ -9,7 +9,8 @@ import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, typ
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { Bounds, Html, OrbitControls, useBounds, useGLTF, useProgress } from "@react-three/drei";
 import * as THREE from "three";
-import { ChevronRight, RotateCcw } from "lucide-react";
+import Link from "next/link";
+import { BookOpen, ChevronRight } from "lucide-react";
 import {
   BONES,
   LANDMARKS,
@@ -394,12 +395,27 @@ function JointMarkers({
   });
 }
 
-// Re-frames the camera on the whole skeleton whenever `resetKey` changes.
-function Refit({ resetKey }: { resetKey: number }) {
+// The view buttons: which way the camera looks at the body from. The model
+// faces +z, and the body's left is +x, so "Side" shows its left side.
+const ANGLES = {
+  front: { label: "Front", direction: [0, 0, 1] },
+  back: { label: "Back", direction: [0, 0, -1] },
+  side: { label: "Side", direction: [1, 0, 0] },
+} as const;
+type Angle = keyof typeof ANGLES;
+
+// Swings the camera round to the requested angle and frames the whole body.
+// `n` makes a repeat press of the same button (after rotating away) count
+// as a new request. Bounds animates the move and keeps OrbitControls'
+// target in step.
+function CameraAngle({ request }: { request: { angle: Angle; n: number } | null }) {
   const bounds = useBounds();
   useEffect(() => {
-    if (resetKey > 0) bounds.refresh().clip().fit();
-  }, [resetKey, bounds]);
+    if (!request) return;
+    const { center, distance } = bounds.refresh().clip().getSize();
+    const position = new THREE.Vector3(...ANGLES[request.angle].direction).multiplyScalar(distance).add(center);
+    bounds.moveTo(position).lookAt({ target: center, up: [0, 1, 0] });
+  }, [request, bounds]);
   return null;
 }
 
@@ -431,6 +447,29 @@ function Chip({ label, active, onClick }: { label: string; active: boolean; onCl
 }
 
 const PANEL_HEADING = "text-xs font-semibold uppercase tracking-wide text-slate-500";
+
+// The musculoskeletal notes, and the sections of them the explorer links to.
+// The anchors are the section headings run through lib/slug's slugify (the
+// notes page gives each heading that id), so renaming a heading in the notes
+// means updating it here too.
+const NOTES_PATH = "/notes/anatomy-physiology/applied-anatomy/musculoskeletal";
+const NOTES_SECTIONS = {
+  joints: { anchor: "types-of-joints-and-articulating-bones", label: "Joint types in the notes" },
+  muscles: { anchor: "agonist-and-antagonist-muscles", label: "Agonists and antagonists in the notes" },
+} as const;
+
+function NotesLink({ section }: { section: keyof typeof NOTES_SECTIONS }) {
+  const { anchor, label } = NOTES_SECTIONS[section];
+  return (
+    <Link
+      href={`${NOTES_PATH}#${anchor}`}
+      className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-blue-600 hover:text-blue-700"
+    >
+      <BookOpen className="h-4 w-4" aria-hidden="true" />
+      {label}
+    </Link>
+  );
+}
 
 type ListItem = { key: string; label: string; active: boolean; onPick: () => void; indent?: boolean };
 
@@ -559,6 +598,7 @@ function JointDetails({
             </li>
           ))}
         </ul>
+        <NotesLink section="joints" />
       </section>
 
       <section>
@@ -585,6 +625,7 @@ function JointDetails({
             </div>
           ))}
         </div>
+        <NotesLink section="muscles" />
       </section>
     </div>
   );
@@ -618,6 +659,7 @@ function BoneJoints({
           </li>
         ))}
       </ul>
+      <NotesLink section="joints" />
     </section>
   );
 }
@@ -661,6 +703,7 @@ function MuscleDetails({ id }: { id: MuscleId }) {
           );
         })}
       </ul>
+      <NotesLink section="muscles" />
     </section>
   );
 }
@@ -679,7 +722,7 @@ export default function AnatomyExplorer() {
   const [showJoints, setShowJoints] = useState(true);
   const [skeletonLoaded, setSkeletonLoaded] = useState(false);
   const onSkeletonLoaded = useCallback(() => setSkeletonLoaded(true), []);
-  const [resetKey, setResetKey] = useState(0);
+  const [angleRequest, setAngleRequest] = useState<{ angle: Angle; n: number } | null>(null);
   const pressedAt = useRef<[number, number]>([0, 0]);
 
   // Which region of each list is open. Selecting something, on the model or
@@ -746,7 +789,7 @@ export default function AnatomyExplorer() {
                 interactive={view === "skeleton"}
                 onLoaded={onSkeletonLoaded}
               />
-              <Refit resetKey={resetKey} />
+              <CameraAngle request={angleRequest} />
             </Bounds>
           </Suspense>
           {/* Pins and markers mount once the skeleton is in, outside its
@@ -805,21 +848,31 @@ export default function AnatomyExplorer() {
             with no visible name. aria-live so it's announced too. */}
         <p
           aria-live="polite"
-          className="pointer-events-none absolute left-3 top-[60px] max-w-[calc(100%-1.5rem)] rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-amber-950 empty:hidden"
+          className="pointer-events-none absolute left-3 top-[60px] max-w-[calc(100%-6.5rem)] rounded-lg bg-amber-500 px-3 py-2 text-sm font-semibold text-amber-950 empty:hidden"
         >
           {selection ? selectionLabel(selection) : ""}
         </p>
 
         {view === "muscles" && muscleSel && <Legend partners={partnersOf(muscleSel.id).length > 0} />}
 
-        <button
-          type="button"
-          onClick={() => setResetKey((k) => k + 1)}
-          className="absolute right-3 top-3 inline-flex min-h-[44px] items-center gap-1.5 rounded-lg bg-white/10 px-3 text-sm font-medium text-white backdrop-blur transition-colors hover:bg-white/20"
+        {/* View buttons, stacked like map controls so they fit beside the
+            layer switch on a phone. Front doubles as "reset view". */}
+        <div
+          role="group"
+          aria-label="View from"
+          className="absolute right-3 top-3 flex flex-col rounded-lg bg-white/10 p-1 backdrop-blur"
         >
-          <RotateCcw className="h-4 w-4" aria-hidden="true" />
-          Reset view
-        </button>
+          {(Object.keys(ANGLES) as Angle[]).map((angle) => (
+            <button
+              key={angle}
+              type="button"
+              onClick={() => setAngleRequest((r) => ({ angle, n: (r?.n ?? 0) + 1 }))}
+              className="min-h-[36px] rounded-md px-3 text-sm font-medium text-white transition-colors hover:bg-white/15"
+            >
+              {ANGLES[angle].label}
+            </button>
+          ))}
+        </div>
 
         {/* Separate wording for touch screens: "scroll" and "right-drag" mean
             nothing on a phone. */}

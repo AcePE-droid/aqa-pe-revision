@@ -16,6 +16,7 @@ import {
   getQuestions,
 } from "@/lib/content";
 import { getSubjectStyle } from "@/lib/subject-styles";
+import { slugify } from "@/lib/slug";
 import { NoteBlockRenderer } from "@/components/notes/NoteBlocks";
 import type { Metadata } from "next";
 import { pageMetadata, SPEC } from "@/lib/metadata";
@@ -118,7 +119,13 @@ export default async function NotesSubtopicPage(
           <div>
             {noteSections.map((section, i) => (
               <section key={i} className={i > 0 ? "mt-16" : ""}>
-                <h2 className="font-serif text-2xl font-semibold tracking-tight text-slate-900">
+                {/* The id lets other pages link to a section, e.g. the
+                    anatomy explorer's "in the notes" links; scroll-mt keeps
+                    the heading clear of the sticky header. */}
+                <h2
+                  id={slugify(section.heading)}
+                  className="scroll-mt-24 font-serif text-2xl font-semibold tracking-tight text-slate-900"
+                >
                   {section.heading}
                 </h2>
                 {section.blocks.map((block, bi) => (
