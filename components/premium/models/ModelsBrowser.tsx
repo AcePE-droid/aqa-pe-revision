@@ -31,7 +31,7 @@ function matches(model: ModelInDepth, group: ModelGroupInfo, query: string): boo
     .every((word) => haystack.includes(word));
 }
 
-function ModelTile({ model, number }: { model: ModelInDepth; number: number }) {
+function ModelTile({ model, number, summary }: { model: ModelInDepth; number: number; summary?: string }) {
   const Icon = model.icon;
   return (
     <li>
@@ -47,6 +47,7 @@ function ModelTile({ model, number }: { model: ModelInDepth; number: number }) {
         <span className="min-w-0 flex-1">
           <span className="block font-serif text-xs text-slate-400">{String(number).padStart(2, "0")}</span>
           <span className="block text-sm font-medium leading-5 text-slate-900">{model.name}</span>
+          {summary && <span className="mt-1 block text-xs leading-5 text-slate-500">{summary}</span>}
         </span>
         <ArrowRight
           className="h-4 w-4 shrink-0 text-slate-300 transition-[color,transform] duration-200 group-hover:text-slate-700 motion-safe:group-hover:translate-x-0.5"
@@ -61,10 +62,12 @@ function GroupPanel({
   group,
   models,
   numbers,
+  summaries,
 }: {
   group: ModelGroupInfo;
   models: ModelInDepth[];
   numbers: Map<string, number>;
+  summaries: Record<string, string>;
 }) {
   const columns = group.wide ? WIDE_COLUMNS[models.length] : models.length > 1 ? "sm:grid-cols-2" : "";
   return (
@@ -99,14 +102,27 @@ function GroupPanel({
 
       <ul className={`mt-4 grid gap-3 ${columns}`}>
         {models.map((model) => (
-          <ModelTile key={model.slug} model={model} number={numbers.get(model.slug) ?? 0} />
+          <ModelTile
+            key={model.slug}
+            model={model}
+            number={numbers.get(model.slug) ?? 0}
+            summary={summaries[model.slug]}
+          />
         ))}
       </ul>
     </section>
   );
 }
 
-export default function ModelsBrowser({ groups }: { groups: ModelGroupInfo[] }) {
+export default function ModelsBrowser({
+  groups,
+  summaries,
+}: {
+  groups: ModelGroupInfo[];
+  /** Each model's one-line "Simply", by slug. Passed in from the server so the
+   *  full written content stays out of the browser bundle. */
+  summaries: Record<string, string>;
+}) {
   const [paper, setPaper] = useState<PaperFilter>("all");
   const [query, setQuery] = useState("");
   const searchId = useId();
@@ -235,7 +251,13 @@ export default function ModelsBrowser({ groups }: { groups: ModelGroupInfo[] }) 
               {visible
                 .filter(({ group }) => group.paperNumber === n)
                 .map(({ group, models }) => (
-                  <GroupPanel key={group.subtopicId} group={group} models={models} numbers={numbers} />
+                  <GroupPanel
+                    key={group.subtopicId}
+                    group={group}
+                    models={models}
+                    numbers={numbers}
+                    summaries={summaries}
+                  />
                 ))}
             </div>
           </div>

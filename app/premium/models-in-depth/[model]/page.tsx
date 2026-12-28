@@ -1,14 +1,17 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, ArrowRight, BookOpen, Hourglass } from "lucide-react";
+import type { ReactNode } from "react";
+import { ArrowLeft, ArrowRight, BookOpen, Trophy, TriangleAlert } from "lucide-react";
 import { getVerifiedUserId } from "@/lib/supabase/server";
 import { hasPremiumAccess } from "@/lib/premium";
 import { PRIVATE_PAGE } from "@/lib/metadata";
 import { getModelBySlug, MODELS, type ModelInDepth } from "@/lib/models-in-depth";
 import { getModelGroups, getModelNotesHref } from "@/lib/models-in-depth-groups";
+import { getModelContent } from "@/lib/models-in-depth-content";
 import { subjectStyles } from "@/lib/subject-styles";
 import { CatastropheMotif } from "@/components/premium/FeatureMotifs";
+import ModelContentBlocks from "@/components/premium/models/ModelContentBlocks";
 
 const PSYCHOLOGY = subjectStyles["sports-psychology"];
 
@@ -40,6 +43,31 @@ function NeighbourLink({ model, direction }: { model: ModelInDepth; direction: "
   );
 }
 
+function WidgetCard({
+  icon,
+  iconTile,
+  title,
+  text,
+  wide,
+}: {
+  icon: ReactNode;
+  iconTile: string;
+  title: string;
+  text: string;
+  /** Span both columns when the other card is missing. */
+  wide: boolean;
+}) {
+  return (
+    <section className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${wide ? "sm:col-span-2" : ""}`}>
+      <div className="flex items-center gap-3">
+        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconTile}`}>{icon}</span>
+        <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{title}</h2>
+      </div>
+      <p className="mt-3 leading-7 text-slate-700">{text}</p>
+    </section>
+  );
+}
+
 export default async function ModelPage({ params }: PageProps<"/premium/models-in-depth/[model]">) {
   // The real paywall, as on every page under /premium.
   const userId = await getVerifiedUserId();
@@ -48,6 +76,8 @@ export default async function ModelPage({ params }: PageProps<"/premium/models-i
   const { model: slug } = await params;
   const model = getModelBySlug(slug);
   if (!model) notFound();
+  const content = getModelContent(model.slug);
+  if (!content) notFound();
 
   const groups = getModelGroups();
   const group = groups.find((g) => g.subtopicId === model.subtopicId);
@@ -96,9 +126,15 @@ export default async function ModelPage({ params }: PageProps<"/premium/models-i
           </div>
         </div>
 
+        {/* The one-line version, as the first thing a student reads. */}
+        <blockquote className="mt-8 max-w-2xl border-l-4 border-subject-psychology pl-4 sm:pl-5">
+          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Simply</p>
+          <p className="mt-1 font-serif text-xl leading-snug text-slate-900 sm:text-2xl">{content.simply}</p>
+        </blockquote>
+
         <Link
           href={getModelNotesHref(model, group)}
-          className="mt-6 inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white/80 px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-white"
+          className="mt-8 inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-slate-300 bg-white/80 px-4 text-sm font-semibold text-slate-900 transition-colors hover:bg-white"
         >
           <BookOpen className="h-4 w-4" aria-hidden="true" />
           Read it in the notes
@@ -106,22 +142,47 @@ export default async function ModelPage({ params }: PageProps<"/premium/models-i
       </section>
 
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        {/* Where the breakdown will go. Empty for now: the content for each
-            model is written separately. */}
-        <section className="flex min-h-[16rem] flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 bg-white/50 px-6 py-12 text-center lg:col-span-2">
-          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-slate-100">
-            <Hourglass className="h-5 w-5 text-slate-500" aria-hidden="true" />
-          </span>
-          <h2 className="mt-4 font-serif text-xl font-semibold tracking-tight text-slate-900">
-            The full breakdown is on its way
-          </h2>
-          <p className="mt-2 max-w-sm text-sm leading-6 text-slate-600">
-            This is where {model.name} will be pulled apart properly. Until then, the notes cover the
-            essentials.
-          </p>
-        </section>
+        <div className="min-w-0 space-y-6 lg:col-span-2">
+          <section
+            aria-labelledby="in-depth-heading"
+            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"
+          >
+            <h2
+              id="in-depth-heading"
+              className="font-serif text-2xl font-semibold tracking-tight text-slate-900"
+            >
+              In depth
+            </h2>
+            <div className="mt-4">
+              <ModelContentBlocks blocks={content.inDepth} />
+            </div>
+          </section>
 
-        <aside aria-labelledby="siblings-heading" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          {(content.example || content.limitation) && (
+            <div className="grid gap-6 sm:grid-cols-2">
+              {content.example && (
+                <WidgetCard
+                  icon={<Trophy className={`h-5 w-5 ${PSYCHOLOGY.onSolidIcon}`} aria-hidden="true" />}
+                  iconTile={PSYCHOLOGY.solidBg}
+                  title="Sport example"
+                  text={content.example}
+                  wide={!content.limitation}
+                />
+              )}
+              {content.limitation && (
+                <WidgetCard
+                  icon={<TriangleAlert className="h-5 w-5 text-slate-700" aria-hidden="true" />}
+                  iconTile="bg-slate-100"
+                  title="Limitation"
+                  text={content.limitation}
+                  wide={!content.example}
+                />
+              )}
+            </div>
+          )}
+        </div>
+
+        <aside aria-labelledby="siblings-heading" className="self-start rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <h2 id="siblings-heading" className="text-xs font-medium uppercase tracking-wide text-slate-500">
             {siblings.length > 1 ? `Also in ${group.name}` : group.name}
           </h2>
