@@ -1,6 +1,7 @@
 import { getPaperById, getSubtopics, getTopics } from "@/lib/content";
 import { slugify } from "@/lib/slug";
-import { MODEL_GROUPS, type ModelInDepth } from "@/lib/models-in-depth";
+import { MODEL_GROUPS, MODELS, type ModelInDepth } from "@/lib/models-in-depth";
+import { MODEL_CONTENT } from "@/lib/models-in-depth-content";
 
 // Server-side half of lib/models-in-depth.ts: looks each bucket up in
 // content/ for its display names and notes link. Kept apart from the model
@@ -22,6 +23,20 @@ export type ModelGroupInfo = {
 export function getModelGroups(): ModelGroupInfo[] {
   const subtopics = getSubtopics();
   const topics = getTopics();
+
+  // A model added to the list without its written content, or content left
+  // behind for a model that was renamed, fails the build rather than shipping
+  // an empty page.
+  for (const model of MODELS) {
+    if (!MODEL_CONTENT[model.slug]) {
+      throw new Error(`Models in depth: no content for "${model.slug}" in lib/models-in-depth-content.ts`);
+    }
+  }
+  for (const slug of Object.keys(MODEL_CONTENT)) {
+    if (!MODELS.some((m) => m.slug === slug)) {
+      throw new Error(`Models in depth: content for unknown model "${slug}" in lib/models-in-depth-content.ts`);
+    }
+  }
 
   return MODEL_GROUPS.map(({ subtopicId, wide }) => {
     const subtopic = subtopics.find((s) => s.id === subtopicId);

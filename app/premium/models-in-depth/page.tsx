@@ -7,6 +7,7 @@ import { hasPremiumAccess } from "@/lib/premium";
 import { PRIVATE_PAGE } from "@/lib/metadata";
 import { MODELS } from "@/lib/models-in-depth";
 import { getModelGroups } from "@/lib/models-in-depth-groups";
+import { MODEL_CONTENT } from "@/lib/models-in-depth-content";
 import { subjectStyles } from "@/lib/subject-styles";
 import { CatastropheMotif } from "@/components/premium/FeatureMotifs";
 import ModelsBrowser from "@/components/premium/models/ModelsBrowser";
@@ -29,6 +30,7 @@ export default async function ModelsInDepthPage() {
   if (!(await hasPremiumAccess(userId))) redirect("/premium");
 
   const groups = getModelGroups();
+  const summaries = Object.fromEntries(Object.entries(MODEL_CONTENT).map(([slug, c]) => [slug, c.simply]));
   const papers = new Set(groups.map((g) => g.paperNumber));
 
   const stats = [
@@ -91,7 +93,7 @@ export default async function ModelsInDepthPage() {
       </section>
 
       <div className="mt-6">
-        <ModelsBrowser groups={groups} />
+        <ModelsBrowser groups={groups} summaries={summaries} />
       </div>
     </div>
   );

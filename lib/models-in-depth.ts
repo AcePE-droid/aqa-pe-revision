@@ -77,7 +77,7 @@ export const MODELS: ModelInDepth[] = [
   // Principles & Theories of Learning
   {
     slug: "operant-conditioning",
-    name: "Operant conditioning",
+    name: "Operant conditioning (Skinner)",
     subtopicId: "principles-theories-learning",
     notesSection: "Operant conditioning (Skinner)",
     icon: Repeat,
@@ -98,7 +98,7 @@ export const MODELS: ModelInDepth[] = [
   },
   {
     slug: "insight-learning",
-    name: "Insight learning",
+    name: "Insight learning (Gestalt)",
     subtopicId: "principles-theories-learning",
     notesSection: "Insight learning (the Gestaltists)",
     icon: Lightbulb,
