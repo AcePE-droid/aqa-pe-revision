@@ -151,20 +151,19 @@ body {
   }
 }
 
-/* History timeline: an era's detail settles into place when it opens. It
-   replays on each opening because the panel goes from display: none to shown. */
-.era-panel-enter {
-  animation: era-panel-in 220ms ease-out;
+/* History timeline: a point grows out of the line when it is opened. */
+.timeline-enlarge {
+  animation: timeline-enlarge 220ms ease-out;
 }
 
-@keyframes era-panel-in {
+@keyframes timeline-enlarge {
   from {
-    opacity: 0;
-    transform: translateY(-8px);
+    opacity: 0.4;
+    transform: scale(0.9);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: scale(1);
   }
 }
 
@@ -179,7 +178,7 @@ body {
   .badge-toast-enter {
     animation: none;
   }
-  .era-panel-enter {
+  .timeline-enlarge {
     animation: none;
   }
 }

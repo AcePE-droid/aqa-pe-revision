@@ -1,109 +1,61 @@
 "use client";
 
 import Link from "next/link";
-import { useLayoutEffect, useRef, useState } from "react";
-import { ArrowRight, BookOpen, ChevronDown } from "lucide-react";
-import type { Era, EraId, EraSection } from "@/lib/history-timeline";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowLeft, ArrowRight, BookOpen, Minus, Plus } from "lucide-react";
+import type { StretchId, TimelinePoint, TimelineStretch } from "@/lib/history-timeline";
 
-// One colour per era, from the --color-era-* tokens in app/globals.css. Lime
-// and coral are too pale to carry text on white, so they are only ever fills,
-// with dark text on top. Every class is written out in full because Tailwind
-// can't see class names built at runtime.
-type EraStyle = { solidBg: string; onSolid: string; onSolidIcon: string; tint: string; border: string };
+// One colour per era, from the --color-era-* tokens in app/globals.css, and a
+// plain grey for the years between them. Lime and coral are too pale to carry
+// text on white, so they are only ever fills, with dark text on top. Every
+// class is written out in full because Tailwind can't see class names built at
+// runtime.
+type StretchStyle = { solidBg: string; onSolid: string; tint: string };
 
-const ERA_STYLES: Record<EraId, EraStyle> = {
+const STYLES: Record<StretchId, StretchStyle> = {
   "pre-industrial": {
     solidBg: "bg-era-pre-industrial",
     onSolid: "text-slate-900",
-    onSolidIcon: "bg-slate-900/10",
     tint: "bg-era-pre-industrial/25",
-    border: "border-era-pre-industrial",
   },
-  industrial: {
-    solidBg: "bg-era-industrial",
-    onSolid: "text-slate-900",
-    onSolidIcon: "bg-slate-900/10",
-    tint: "bg-era-industrial/15",
-    border: "border-era-industrial",
-  },
-  modern: {
-    solidBg: "bg-era-modern",
-    onSolid: "text-white",
-    onSolidIcon: "bg-white/15",
-    tint: "bg-era-modern/10",
-    border: "border-era-modern",
-  },
+  industrial: { solidBg: "bg-era-industrial", onSolid: "text-slate-900", tint: "bg-era-industrial/15" },
+  background: { solidBg: "bg-slate-500", onSolid: "text-white", tint: "bg-slate-100" },
+  modern: { solidBg: "bg-era-modern", onSolid: "text-white", tint: "bg-era-modern/10" },
 };
 
-// The line itself. Solid where one era runs straight into the next, dashed
-// where it doesn't: before the first era, which has no start date, and across
-// 1900-1950, which none of the three covers.
-const SOLID = "border-slate-400";
-const DASHED = "border-dashed border-slate-400";
-const LINE: Record<EraId, { before: string; after: string }> = {
-  "pre-industrial": { before: DASHED, after: SOLID },
-  industrial: { before: SOLID, after: DASHED },
-  modern: { before: DASHED, after: SOLID },
-};
+// Must match the lg: classes below, where the line turns from vertical to
+// horizontal.
+const HORIZONTAL = "(min-width: 64rem)";
+const isHorizontal = () => window.matchMedia(HORIZONTAL).matches;
+const scrollBehavior = (): ScrollBehavior =>
+  window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
 
-// Space kept above a card when it is scrolled to, so it clears the sticky site
-// header (components/Header.tsx: 77px, or 61px from lg). At lg there is also the
-// 48px timeline above the cards to keep in view.
-const headerClearance = () => (window.matchMedia("(min-width: 64rem)").matches ? 120 : 96);
-// How much of a newly opened panel has to be on screen before it is left alone.
-const MIN_PANEL_VISIBLE = 220;
+function PointDetail({ point, style }: { point: TimelinePoint; style: StretchStyle }) {
+  return (
+    <div className="px-4 pb-4 lg:px-5 lg:pb-5">
+      <ul className="space-y-2">
+        {point.detail.map(({ lead, text }) => (
+          <li key={text} className="flex gap-2.5 text-sm leading-6 text-slate-700">
+            <span aria-hidden="true" className={`mt-2 h-2 w-2 shrink-0 rounded-full ${style.solidBg}`} />
+            <span>
+              {lead && <strong className="font-semibold text-slate-900">{lead}: </strong>}
+              {text}
+            </span>
+          </li>
+        ))}
+      </ul>
 
-function SectionBody({ section, style }: { section: EraSection; style: EraStyle }) {
-  switch (section.kind) {
-    case "points":
-      return (
-        <ul className="mt-3 space-y-2.5">
-          {section.points.map(({ lead, text }) => (
-            <li key={text} className="flex gap-3 text-base leading-7 text-slate-700">
-              <span aria-hidden="true" className={`mt-2.5 h-2 w-2 shrink-0 rounded-full ${style.solidBg}`} />
-              <span>
-                {lead && <strong className="font-semibold text-slate-900">{lead}: </strong>}
-                {text}
-              </span>
-            </li>
-          ))}
-        </ul>
-      );
-
-    case "statement":
-      return (
-        <p className={`mt-3 rounded-xl p-5 font-serif text-lg leading-8 text-slate-900 ${style.tint}`}>
-          {section.text}
-        </p>
-      );
-
-    case "dates":
-      return (
-        <ol className="mt-4 grid gap-x-6 sm:grid-cols-2 sm:gap-y-6 lg:grid-cols-4">
-          {section.dates.map(({ date, text }) => (
-            <li
-              key={date}
-              className={`border-l-2 pb-4 pl-4 last:pb-0 sm:border-l-0 sm:border-t-2 sm:pb-0 sm:pl-0 sm:pt-3 ${style.border}`}
-            >
-              <p className="font-serif text-xl font-semibold leading-none text-slate-900">{date}</p>
-              <p className="mt-1.5 text-sm leading-6 text-slate-700">{text}</p>
-            </li>
-          ))}
-        </ol>
-      );
-
-    case "compare":
-      return (
+      {point.compare && (
         <div className="mt-4 overflow-hidden rounded-xl border border-slate-200">
-          <table className="w-full table-fixed text-left text-sm leading-6 sm:text-base">
-            <caption className="sr-only">{section.columns.join(" compared with ")}</caption>
+          <table className="w-full table-fixed text-left text-sm leading-5">
+            <caption className="sr-only">{point.compare.columns.join(" compared with ")}</caption>
             <thead>
               <tr className={style.tint}>
-                {section.columns.map((column) => (
+                {point.compare.columns.map((column) => (
                   <th
                     key={column}
                     scope="col"
-                    className="px-3 py-3 font-serif font-semibold text-slate-900 first:border-r first:border-slate-200 sm:px-5"
+                    className="px-3 py-2 font-serif font-semibold text-slate-900 first:border-r first:border-slate-200"
                   >
                     {column}
                   </th>
@@ -111,12 +63,12 @@ function SectionBody({ section, style }: { section: EraSection; style: EraStyle 
               </tr>
             </thead>
             <tbody>
-              {section.rows.map((row) => (
+              {point.compare.rows.map((row) => (
                 <tr key={row[0]} className="border-t border-slate-200">
                   {row.map((cell) => (
                     <td
                       key={cell}
-                      className="px-3 py-3 align-top text-slate-700 first:border-r first:border-slate-200 sm:px-5"
+                      className="px-3 py-2 align-top text-slate-700 first:border-r first:border-slate-200"
                     >
                       {cell}
                     </td>
@@ -126,238 +78,260 @@ function SectionBody({ section, style }: { section: EraSection; style: EraStyle 
             </tbody>
           </table>
         </div>
-      );
+      )}
 
-    case "topics":
-      return (
-        <ul className="mt-4 grid gap-4 md:grid-cols-3">
-          {section.topics.map(({ name, facts }) => (
-            <li key={name} className={`rounded-xl p-5 ${style.tint}`}>
-              <h4 className="font-serif text-lg font-semibold text-slate-900">{name}</h4>
-              <ul className="mt-2 space-y-3">
-                {facts.map(({ text, background }) => (
-                  <li key={text} className="text-sm leading-6 text-slate-700">
-                    {background && (
-                      <span className="mb-1 block w-fit rounded-full border border-slate-400 px-2 text-xs font-medium text-slate-600">
-                        Background<span className="sr-only">: </span>
-                      </span>
-                    )}
-                    {text}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      );
-  }
-}
-
-function EraDetail({ era, style }: { era: Era; style: EraStyle }) {
-  return (
-    <>
-      <div className="grid gap-8 lg:grid-cols-2">
-        {era.sections.map((section) => (
-          <section key={section.heading} className={section.wide ? "lg:col-span-2" : ""}>
-            <h3 className="font-serif text-xl font-semibold tracking-tight text-slate-900">{section.heading}</h3>
-            <SectionBody section={section} style={style} />
-          </section>
-        ))}
-      </div>
-
-      <div className="mt-8 border-t border-slate-200 pt-5">
-        <Link
-          href={era.notesHref}
-          className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white transition-colors hover:bg-slate-700"
-        >
-          <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-          {era.title} notes
-          <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
-        </Link>
-
-        {era.notesElsewhere && (
-          <div className="mt-4 text-sm leading-6 text-slate-600">
-            <p>{era.notesElsewhere.intro}</p>
-            <ul className="flex flex-wrap gap-x-5">
-              {era.notesElsewhere.links.map(({ label, href }) => (
-                <li key={href}>
-                  <Link
-                    href={href}
-                    className="inline-flex min-h-[44px] items-center font-medium text-blue-700 underline underline-offset-2 hover:text-blue-800"
-                  >
-                    {label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </div>
-    </>
+      <Link
+        href={point.notes.href}
+        className="mt-2 inline-flex min-h-[44px] items-center gap-2 text-sm font-medium text-blue-700 hover:text-blue-800"
+      >
+        <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          <span className="sr-only">Read in the notes: </span>
+          <span className="underline underline-offset-2">{point.notes.label}</span>
+        </span>
+      </Link>
+    </div>
   );
 }
 
-export default function HistoryTimeline({ eras }: { eras: Era[] }) {
-  // One era open at a time: at lg the detail sits in a shared space under the
-  // row, and on a phone two open eras would push the third off the page.
-  const [openId, setOpenId] = useState<EraId | null>(null);
-  const cardRefs = useRef(new Map<EraId, HTMLElement>());
-  const panelRefs = useRef(new Map<EraId, HTMLElement>());
-  // Where the pressed card was on screen just before the change it caused.
-  const pressed = useRef<{ id: EraId; top: number } | null>(null);
+export default function HistoryTimeline({ stretches }: { stretches: TimelineStretch[] }) {
+  // One point enlarged at a time, so the line stays readable as a line.
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [edges, setEdges] = useState({ start: true, end: false });
+  const scroller = useRef<HTMLDivElement>(null);
+  const cards = useRef(new Map<string, HTMLElement>());
+  const sections = useRef(new Map<StretchId, HTMLElement>());
+  // Where the pressed point was on screen just before the change it caused.
+  const pressed = useRef<{ id: string; top: number; left: number } | null>(null);
 
-  function toggle(id: EraId) {
-    const card = cardRefs.current.get(id);
-    pressed.current = card ? { id, top: card.getBoundingClientRect().top } : null;
+  function updateEdges() {
+    const el = scroller.current;
+    if (!el) return;
+    const start = el.scrollLeft < 8;
+    const end = el.scrollLeft + el.clientWidth > el.scrollWidth - 8;
+    setEdges((current) => (current.start === start && current.end === end ? current : { start, end }));
+  }
+
+  useEffect(() => {
+    updateEdges();
+    window.addEventListener("resize", updateEdges);
+    return () => window.removeEventListener("resize", updateEdges);
+  }, []);
+
+  function toggle(id: string) {
+    const box = cards.current.get(id)?.getBoundingClientRect();
+    pressed.current = box ? { id, top: box.top, left: box.left } : null;
     setOpenId((current) => (current === id ? null : id));
   }
 
-  // Opening an era closes the one above it, which on a phone would yank the
-  // pressed card up the screen. Put it back where it was, then, if the detail
-  // has opened mostly below the fold, bring it into view.
+  // Enlarging one point shrinks the last one, which shifts everything after it
+  // along the line. Undo that shift so the pressed point doesn't jump, then
+  // bring the enlarged card fully into view.
   useLayoutEffect(() => {
     const before = pressed.current;
     pressed.current = null;
-    if (!before) return;
-    const card = cardRefs.current.get(before.id);
-    if (!card) return;
+    const card = before && cards.current.get(before.id);
+    if (!before || !card) return;
 
-    window.scrollBy({ top: card.getBoundingClientRect().top - before.top, behavior: "instant" });
+    const box = card.getBoundingClientRect();
+    if (isHorizontal()) scroller.current?.scrollBy({ left: box.left - before.left, behavior: "instant" });
+    else window.scrollBy({ top: box.top - before.top, behavior: "instant" });
 
-    const panel = openId === before.id ? panelRefs.current.get(before.id) : null;
-    if (panel && window.innerHeight - panel.getBoundingClientRect().top < MIN_PANEL_VISIBLE) {
-      const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      window.scrollBy({
-        top: card.getBoundingClientRect().top - headerClearance(),
-        behavior: reduced ? "instant" : "smooth",
-      });
+    if (openId === before.id) {
+      card.scrollIntoView({ block: "nearest", inline: "center", behavior: scrollBehavior() });
     }
+    updateEdges();
   }, [openId]);
 
+  function jumpTo(id: StretchId) {
+    const section = sections.current.get(id);
+    if (!section) return;
+    if (isHorizontal()) {
+      const el = scroller.current;
+      if (!el) return;
+      const left = el.scrollLeft + section.getBoundingClientRect().left - el.getBoundingClientRect().left - 56;
+      el.scrollTo({ left, behavior: scrollBehavior() });
+    } else {
+      section.scrollIntoView({ block: "start", behavior: scrollBehavior() });
+    }
+    section.querySelector("h2")?.focus({ preventScroll: true });
+  }
+
+  function step(direction: 1 | -1) {
+    const el = scroller.current;
+    el?.scrollBy({ left: direction * el.clientWidth * 0.7, behavior: scrollBehavior() });
+  }
+
+  const arrow =
+    "hidden h-11 w-11 items-center justify-center rounded-full border border-slate-300 bg-white text-slate-900 transition-colors hover:border-slate-900 disabled:border-slate-200 disabled:text-slate-300 lg:flex";
+
+  // Points alternate above and below the line, counting straight through from
+  // one stretch to the next.
+  const order = new Map(stretches.flatMap(({ points }) => points).map(({ id }, i) => [id, i]));
+
   return (
-    // overflow-anchor off: the browser's own scroll anchoring would correct
-    // for the same shift as the effect above, moving the page twice.
-    <div className="[overflow-anchor:none] lg:grid lg:grid-cols-3 lg:gap-x-5">
-      {eras.map((era, i) => {
-        const style = ERA_STYLES[era.id];
-        const line = LINE[era.id];
-        const open = openId === era.id;
-        const last = i === eras.length - 1;
-        return (
-          // At lg this wrapper drops out of the layout (display: contents), so
-          // the three cards share a row and order-last sends the open panel
-          // underneath. In the DOM each panel still directly follows its own
-          // card, which is the order Tab and screen readers need.
-          <div key={era.id} className={`relative pl-8 lg:contents ${last ? "" : "pb-6"}`}>
-            {/* Vertical line and dot, below lg. */}
-            <span
-              aria-hidden="true"
-              className={`absolute left-[9px] top-0 h-7 border-l-2 lg:hidden ${line.before}`}
-            />
-            <span
-              aria-hidden="true"
-              className={`absolute bottom-0 left-[9px] top-7 border-l-2 lg:hidden ${line.after}`}
-            />
-            <span
-              aria-hidden="true"
-              className={`absolute left-0 top-[18px] h-5 w-5 rounded-full border-4 border-background shadow-[0_0_0_2px_var(--foreground)] lg:hidden ${style.solidBg}`}
-            />
-
-            <div className="flex flex-col">
-              {/* Horizontal line and dot, from lg up. Each half reaches
-                  half-way across the column gap to meet its neighbour. */}
-              <div aria-hidden="true" className="relative hidden h-12 lg:block">
-                <span
-                  className={`absolute right-1/2 top-[19px] border-t-2 ${i === 0 ? "left-0" : "-left-2.5"} ${line.before}`}
-                />
-                <span
-                  className={`absolute left-1/2 top-[19px] border-t-2 ${last ? "right-0" : "-right-2.5"} ${line.after}`}
-                />
-                <span
-                  className={`absolute left-1/2 top-2.5 h-5 w-5 -translate-x-1/2 rounded-full border-4 border-background shadow-[0_0_0_2px_var(--foreground)] ${style.solidBg}`}
-                />
-              </div>
-
-              <article
-                ref={(el) => {
-                  if (el) cardRefs.current.set(era.id, el);
-                  return () => void cardRefs.current.delete(era.id);
-                }}
-                className={`group relative flex flex-1 flex-col rounded-2xl border bg-white shadow-sm transition-shadow duration-200 hover:shadow-lg ${
-                  open ? "border-slate-900" : "border-slate-200"
-                }`}
+    <div>
+      {/* Stays under the site header on a phone, where the line is several
+          screens long. The offset is the header's height below lg. */}
+      <div className="sticky top-[77px] z-10 -mx-2 flex items-center gap-3 bg-background px-2 py-3 lg:static">
+        <div role="group" aria-label="Jump to an era" className="flex flex-1 gap-2">
+          {stretches
+            .filter(({ id }) => id !== "background")
+            .map(({ id, dates }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => jumpTo(id)}
+                className={`min-h-[44px] flex-1 cursor-pointer whitespace-nowrap rounded-full px-2 text-xs font-semibold transition-shadow hover:shadow-md sm:flex-none sm:px-4 sm:text-sm ${STYLES[id].solidBg} ${STYLES[id].onSolid}`}
               >
-                <div
-                  className={`flex items-center justify-between rounded-t-[15px] px-5 py-4 ${style.solidBg} ${style.onSolid}`}
-                >
-                  <p id={`era-dates-${era.id}`} className="font-serif text-2xl font-semibold tracking-tight">
-                    {era.dates}
-                  </p>
-                  <span
-                    aria-hidden="true"
-                    className={`flex h-9 w-9 items-center justify-center rounded-full ${style.onSolidIcon}`}
+                {dates}
+              </button>
+            ))}
+        </div>
+        <button type="button" aria-label="Earlier" disabled={edges.start} onClick={() => step(-1)} className={arrow}>
+          <ArrowLeft className="h-5 w-5" aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="Later" disabled={edges.end} onClick={() => step(1)} className={arrow}>
+          <ArrowRight className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+
+      {/* From lg up this scrolls sideways. Everything in it shares four rows
+          through nested subgrids: era label, points above the line, the line,
+          points below. That keeps the line level however tall a card gets.
+
+          overflow-anchor off: the browser's own scroll anchoring would correct
+          for the same shift as the effect above, moving the page twice. */}
+      <div
+        ref={scroller}
+        onScroll={updateEdges}
+        className="mt-2 [overflow-anchor:none] lg:overflow-x-auto lg:rounded-3xl lg:border lg:border-slate-200 lg:bg-white/60"
+      >
+        <div className="lg:grid lg:w-max lg:grid-flow-col lg:grid-rows-[auto_minmax(6.25rem,auto)_4rem_minmax(6.25rem,auto)] lg:px-14 lg:py-6">
+          {stretches.map((stretch) => {
+            const style = STYLES[stretch.id];
+            return (
+              <section
+                key={stretch.id}
+                ref={(el) => {
+                  if (el) sections.current.set(stretch.id, el);
+                  return () => void sections.current.delete(stretch.id);
+                }}
+                aria-labelledby={`stretch-${stretch.id}`}
+                className="scroll-mt-[152px] pb-6 lg:row-span-4 lg:grid lg:grid-rows-subgrid lg:pb-0"
+              >
+                {/* Follows the scroll while its stretch of line is on screen. */}
+                <div className="pb-4 lg:sticky lg:left-4 lg:w-fit lg:pb-5 lg:pr-10">
+                  <h2
+                    id={`stretch-${stretch.id}`}
+                    tabIndex={-1}
+                    className="font-serif text-lg font-semibold leading-6 tracking-tight text-slate-900 outline-none"
                   >
-                    <ChevronDown
-                      className={`h-5 w-5 motion-safe:transition-transform motion-safe:duration-200 ${
-                        open ? "rotate-180" : ""
-                      }`}
-                    />
-                  </span>
-                </div>
-
-                <div className="flex flex-1 flex-col px-5 pb-5 pt-4">
-                  <h2 className="font-serif text-xl font-semibold leading-7 tracking-tight text-slate-900">
-                    {/* after:inset-0 stretches the button over the whole card,
-                        so all of it is pressable while the button's name is
-                        just the title, with the dates as its description. */}
-                    <button
-                      type="button"
-                      id={`era-button-${era.id}`}
-                      aria-expanded={open}
-                      aria-controls={`era-panel-${era.id}`}
-                      aria-describedby={`era-dates-${era.id}`}
-                      onClick={() => toggle(era.id)}
-                      className="cursor-pointer text-left outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-blue-600"
-                    >
-                      {era.title}
-                    </button>
+                    {stretch.title} <span className="whitespace-nowrap text-slate-500">{stretch.dates}</span>
                   </h2>
-                  <p className="mt-1.5 text-base leading-7 text-slate-600">{era.summary}</p>
-                  <ul aria-label="Tags" className="mt-auto flex flex-wrap gap-1.5 pt-4">
-                    {era.tags.map((tag) => (
-                      <li key={tag} className={`rounded-full px-2.5 py-1 text-xs font-medium text-slate-800 ${style.tint}`}>
-                        {tag}
-                      </li>
-                    ))}
-                  </ul>
+                  {stretch.summary && <p className="text-sm leading-6 text-slate-600">{stretch.summary}</p>}
                 </div>
 
-                {/* Joins the open card to its panel. */}
-                {open && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute left-1/2 top-full h-4 w-0.5 -translate-x-1/2 bg-slate-900 lg:h-5"
-                  />
-                )}
-              </article>
-            </div>
+                <ol className="lg:row-span-3 lg:grid lg:grid-flow-col lg:grid-rows-subgrid">
+                  {stretch.points.map((point) => {
+                    const open = openId === point.id;
+                    const above = (order.get(point.id) ?? 0) % 2 === 0;
+                    return (
+                      <li
+                        key={point.id}
+                        className={`relative pb-3 pl-9 lg:grid lg:row-span-3 lg:grid-cols-1 lg:grid-rows-subgrid lg:pb-0 lg:pl-0 ${
+                          open ? "lg:w-[30rem] lg:px-3" : "lg:w-[6.5rem]"
+                        }`}
+                      >
+                        {/* The line, vertical. */}
+                        <span aria-hidden="true" className="lg:hidden">
+                          <span className={`absolute inset-y-0 left-[7px] w-1.5 ${style.solidBg}`} />
+                          <span
+                            className={`absolute left-0 top-4 h-5 w-5 rounded-full border-[3px] border-slate-900 ${
+                              open ? "bg-slate-900" : "bg-background"
+                            }`}
+                          />
+                        </span>
 
-            <div
-              ref={(el) => {
-                if (el) panelRefs.current.set(era.id, el);
-                return () => void panelRefs.current.delete(era.id);
-              }}
-              id={`era-panel-${era.id}`}
-              role="region"
-              aria-labelledby={`era-button-${era.id}`}
-              hidden={!open}
-              className="era-panel-enter mt-4 rounded-2xl border border-slate-900 bg-white p-5 shadow-sm sm:p-6 lg:order-last lg:col-span-3 lg:mt-5 lg:p-8"
-            >
-              <EraDetail era={era} style={style} />
-            </div>
-          </div>
-        );
-      })}
+                        {/* The line, horizontal, with a stem to the card. The
+                            negative margin covers the open point's padding. */}
+                        <span
+                          aria-hidden="true"
+                          className={`relative hidden lg:row-start-2 lg:block ${open ? "lg:-mx-3" : ""}`}
+                        >
+                          <span className={`absolute inset-x-0 top-[29px] h-1.5 ${style.solidBg}`} />
+                          <span
+                            className={`absolute left-1/2 h-1/2 w-0.5 -translate-x-1/2 ${above ? "top-0" : "bottom-0"} ${
+                              open ? "bg-slate-900" : "bg-slate-300"
+                            }`}
+                          />
+                          <span
+                            className={`absolute left-1/2 top-[22px] h-5 w-5 -translate-x-1/2 rounded-full border-[3px] border-slate-900 ${
+                              open ? "bg-slate-900" : "bg-background"
+                            }`}
+                          />
+                        </span>
+
+                        {/* Closed cards are wider than their stretch of line and
+                            overlap into the neighbours' columns, which are free
+                            on this side because points alternate. */}
+                        <article
+                          ref={(el) => {
+                            if (el) cards.current.set(point.id, el);
+                            return () => void cards.current.delete(point.id);
+                          }}
+                          className={`scroll-mb-6 scroll-mt-[152px] rounded-2xl border bg-white transition-shadow lg:col-start-1 lg:scroll-mt-24 ${
+                            above ? "lg:row-start-1 lg:origin-bottom lg:self-end" : "lg:row-start-3 lg:origin-top lg:self-start"
+                          } ${
+                            open
+                              ? "timeline-enlarge border-slate-900 shadow-lg"
+                              : "border-slate-200 shadow-sm hover:shadow-md lg:-mx-10"
+                          }`}
+                        >
+                          <div className={`relative ${open ? "p-4 lg:p-5 lg:pb-4" : "p-3"}`}>
+                            <h3>
+                              {/* after:inset-0 stretches the button over the
+                                  whole closed card, or an open one's header. */}
+                              <button
+                                type="button"
+                                aria-expanded={open}
+                                aria-controls={`point-${point.id}`}
+                                onClick={() => toggle(point.id)}
+                                className="block w-full cursor-pointer pr-7 text-left outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-blue-600"
+                              >
+                                <span
+                                  className={`inline-block rounded-full px-2.5 font-serif font-semibold leading-6 ${
+                                    open ? "text-base" : "text-sm"
+                                  } ${style.solidBg} ${style.onSolid}`}
+                                >
+                                  {point.when}
+                                </span>{" "}
+                                <span
+                                  className={`mt-1.5 block font-semibold text-slate-900 ${
+                                    open ? "font-serif text-xl leading-7 tracking-tight" : "text-sm leading-5"
+                                  }`}
+                                >
+                                  {point.title}
+                                </span>
+                              </button>
+                            </h3>
+                            <span aria-hidden="true" className="absolute right-3 top-3.5 text-slate-500">
+                              {open ? <Minus className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+                            </span>
+                          </div>
+                          <div id={`point-${point.id}`} hidden={!open}>
+                            <PointDetail point={point} style={style} />
+                          </div>
+                        </article>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </section>
+            );
+          })}
+        </div>
+      </div>
     </div>
   );
 }

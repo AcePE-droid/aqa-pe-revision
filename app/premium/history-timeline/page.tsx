@@ -5,7 +5,7 @@ import { ArrowLeft, History } from "lucide-react";
 import { getVerifiedUserId } from "@/lib/supabase/server";
 import { hasPremiumAccess } from "@/lib/premium";
 import { PRIVATE_PAGE } from "@/lib/metadata";
-import { ERAS } from "@/lib/history-timeline";
+import { TIMELINE } from "@/lib/history-timeline";
 import { subjectStyles } from "@/lib/subject-styles";
 import { TimelineMotif } from "@/components/premium/FeatureMotifs";
 import HistoryTimeline from "@/components/premium/history/HistoryTimeline";
@@ -41,7 +41,7 @@ export default async function HistoryTimelinePage() {
           hub card's artwork run large. Kept short so the timeline itself is on
           screen without scrolling. */}
       <section
-        className={`relative isolate mt-4 overflow-hidden rounded-3xl px-6 py-8 md:px-10 md:py-10 ${SOCIETY.solidBg}`}
+        className={`relative isolate mt-4 overflow-hidden rounded-3xl px-6 py-8 md:px-10 ${SOCIETY.solidBg}`}
       >
         <div
           aria-hidden="true"
@@ -61,12 +61,12 @@ export default async function HistoryTimelinePage() {
           History timeline
         </h1>
         <p className="mt-3 max-w-lg text-lg leading-8 text-slate-900/80">
-          Three eras on one line. Open a card to see the detail.
+          From before 1780 to today. Tap any point to enlarge it.
         </p>
       </section>
 
-      <div className="mt-8 lg:mt-6">
-        <HistoryTimeline eras={ERAS} />
+      <div className="mt-4">
+        <HistoryTimeline stretches={TIMELINE} />
       </div>
     </div>
   );
