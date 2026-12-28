@@ -127,7 +127,7 @@ const FEATURES: Feature[] = [
     motif: TimelineMotif,
     accent: ACCENTS.society,
     layout: "",
-    href: null,
+    href: "/premium/history-timeline",
   },
   {
     name: "Models in depth",

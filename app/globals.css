@@ -20,6 +20,13 @@
   --color-subject-psychology: #f5b4ae;
   --color-subject-society: #6fa189;
 
+  /* One colour per era on the premium History timeline, and nowhere else:
+     these are not subject accents. Lime for rural Britain, coral for the
+     industrial age, and the same navy as Anatomy for the modern era. */
+  --color-era-pre-industrial: #cee188;
+  --color-era-industrial: #ee8278;
+  --color-era-modern: #405487;
+
   /* Site-wide highlight accent (links, "Start now" CTAs, active nav
      underlines, small badges/labels). Overrides Tailwind's stock "blue"
      palette so every existing `blue-*` utility across the site picks up
@@ -144,6 +151,23 @@ body {
   }
 }
 
+/* History timeline: an era's detail settles into place when it opens. It
+   replays on each opening because the panel goes from display: none to shown. */
+.era-panel-enter {
+  animation: era-panel-in 220ms ease-out;
+}
+
+@keyframes era-panel-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero-underline {
     animation: none;
@@ -153,6 +177,9 @@ body {
     animation: none;
   }
   .badge-toast-enter {
+    animation: none;
+  }
+  .era-panel-enter {
     animation: none;
   }
 }
