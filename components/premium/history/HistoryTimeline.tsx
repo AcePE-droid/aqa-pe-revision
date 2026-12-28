@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { ArrowLeft, ArrowRight, BookOpen, Minus, Plus } from "lucide-react";
 import type { StretchId, TimelinePoint, TimelineStretch } from "@/lib/history-timeline";
 
@@ -27,12 +27,24 @@ const STYLES: Record<StretchId, StretchStyle> = {
 // horizontal.
 const HORIZONTAL = "(min-width: 64rem)";
 const isHorizontal = () => window.matchMedia(HORIZONTAL).matches;
-const scrollBehavior = (): ScrollBehavior =>
-  window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const scrollBehavior = (): ScrollBehavior => (reducedMotion() ? "instant" : "smooth");
+
+// How long a point takes to enlarge or shrink. Must match the duration-300 in
+// GLIDE below: the scroll position is steered alongside those transitions.
+const DURATION = 300;
+const GLIDE = "motion-safe:duration-300 motion-safe:ease-in-out";
+
+// Space kept around the point being steered: clear of the sticky site header
+// (and, on a phone, the era buttons under it), and off the bottom edge.
+const clearance = () => (isHorizontal() ? 96 : 152);
+const BOTTOM_GAP = 24;
 
 function PointDetail({ point, style }: { point: TimelinePoint; style: StretchStyle }) {
   return (
-    <div className="px-4 pb-4 lg:px-5 lg:pb-5">
+    // At lg the width is fixed at the open card's, so the text doesn't re-wrap
+    // while the card around it is still changing size.
+    <div className="px-4 pb-4 lg:w-[calc(28.5rem-2px)] lg:px-5 lg:pb-5">
       <ul className="space-y-2">
         {point.detail.map(({ lead, text }) => (
           <li key={text} className="flex gap-2.5 text-sm leading-6 text-slate-700">
@@ -101,8 +113,8 @@ export default function HistoryTimeline({ stretches }: { stretches: TimelineStre
   const scroller = useRef<HTMLDivElement>(null);
   const cards = useRef(new Map<string, HTMLElement>());
   const sections = useRef(new Map<StretchId, HTMLElement>());
-  // Where the pressed point was on screen just before the change it caused.
-  const pressed = useRef<{ id: string; top: number; left: number } | null>(null);
+  // The point to steer by through the change just made, and where it was.
+  const anchor = useRef<{ id: string; top: number; centre: number } | null>(null);
 
   function updateEdges() {
     const el = scroller.current;
@@ -118,30 +130,108 @@ export default function HistoryTimeline({ stretches }: { stretches: TimelineStre
     return () => window.removeEventListener("resize", updateEdges);
   }, []);
 
-  function toggle(id: string) {
-    const box = cards.current.get(id)?.getBoundingClientRect();
-    pressed.current = box ? { id, top: box.top, left: box.left } : null;
-    setOpenId((current) => (current === id ? null : id));
+  function change(next: string | null) {
+    const id = next ?? visibleAnchor();
+    const box = id && cards.current.get(id)?.getBoundingClientRect();
+    anchor.current = id && box ? { id, top: box.top, centre: box.left + box.width / 2 } : null;
+    setOpenId(next);
   }
 
-  // Enlarging one point shrinks the last one, which shifts everything after it
-  // along the line. Undo that shift so the pressed point doesn't jump, then
-  // bring the enlarged card fully into view.
-  useLayoutEffect(() => {
-    const before = pressed.current;
-    pressed.current = null;
-    const card = before && cards.current.get(before.id);
-    if (!before || !card) return;
-
-    const box = card.getBoundingClientRect();
-    if (isHorizontal()) scroller.current?.scrollBy({ left: box.left - before.left, behavior: "instant" });
-    else window.scrollBy({ top: box.top - before.top, behavior: "instant" });
-
-    if (openId === before.id) {
-      card.scrollIntoView({ block: "nearest", inline: "center", behavior: scrollBehavior() });
+  // What to hold still while the open point shrinks: the point itself, or if it
+  // has been scrolled out of sight, whichever one is nearest the middle.
+  function visibleAnchor(): string | null {
+    const view = scroller.current?.getBoundingClientRect();
+    if (!view) return openId;
+    const horizontal = isHorizontal();
+    const [from, to] = horizontal ? [view.left, view.right] : [clearance(), window.innerHeight];
+    let nearest: { id: string; distance: number } | null = null;
+    for (const [id, card] of cards.current) {
+      const box = card.getBoundingClientRect();
+      const [start, end] = horizontal ? [box.left, box.right] : [box.top, box.bottom];
+      if (id === openId && end > from && start < to) return id;
+      const distance = Math.abs((start + end) / 2 - (from + to) / 2);
+      if (id !== openId && (!nearest || distance < nearest.distance)) nearest = { id, distance };
     }
-    updateEdges();
+    return nearest?.id ?? openId;
+  }
+
+  // Opening or closing a point resizes its card and its stretch of line, which
+  // moves everything after it. CSS transitions do the resizing; this keeps the
+  // scroll position in step on every frame, so the anchor stays put, or glides
+  // to the middle if it is the one opening, instead of being thrown sideways.
+  useLayoutEffect(() => {
+    const from = anchor.current;
+    anchor.current = null;
+    const card = from && cards.current.get(from.id);
+    const el = scroller.current;
+    if (!from || !card || !el) return;
+    const opening = openId === from.id;
+
+    const steer = (progress: number) => {
+      const box = card.getBoundingClientRect();
+      const top = clearance();
+      if (isHorizontal()) {
+        const view = el.getBoundingClientRect();
+        const target = opening ? view.left + view.width / 2 : from.centre;
+        const wanted = from.centre + (target - from.centre) * progress;
+        el.scrollBy({ left: box.left + box.width / 2 - wanted, behavior: "instant" });
+        if (opening) {
+          const below = Math.max(0, box.bottom + BOTTOM_GAP - window.innerHeight);
+          window.scrollBy({ top: Math.min(below, box.top - top) * progress, behavior: "instant" });
+        }
+      } else {
+        const lowest = opening ? window.innerHeight - BOTTOM_GAP - box.height : Infinity;
+        const target = Math.max(top, Math.min(from.top, lowest));
+        const wanted = from.top + (target - from.top) * progress;
+        window.scrollBy({ top: box.top - wanted, behavior: "instant" });
+      }
+    };
+
+    if (reducedMotion()) {
+      steer(1);
+      updateEdges();
+      return;
+    }
+
+    let frame = 0;
+    let start: number | null = null;
+    const tick = (now: number) => {
+      start ??= now;
+      const t = Math.min(1, (now - start) / DURATION);
+      steer(t * t * (3 - 2 * t));
+      // One extra frame's grace, so the last one runs after the transitions end.
+      if (now - start < DURATION + 40) frame = requestAnimationFrame(tick);
+      else updateEdges();
+    };
+    frame = requestAnimationFrame(tick);
+
+    // Let go the moment the person scrolls for themselves.
+    const stop = () => cancelAnimationFrame(frame);
+    window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("touchmove", stop, { passive: true });
+    return () => {
+      stop();
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+    };
   }, [openId]);
+
+  // A click anywhere on the timeline that isn't on a card or a control.
+  function closeFromBackground(event: MouseEvent) {
+    if (!openId || (event.target as Element).closest("article, button, a")) return;
+    // Dragging to select a card's text can end out here; that isn't a click off.
+    if (window.getSelection()?.toString()) return;
+    change(null);
+  }
+
+  // The keyboard's equivalent. Focus goes back to the point's button if it was
+  // inside the detail that is about to disappear.
+  function closeFromKeyboard(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !openId) return;
+    const card = cards.current.get(openId);
+    if (card?.contains(document.activeElement)) card.querySelector("button")?.focus({ preventScroll: true });
+    change(null);
+  }
 
   function jumpTo(id: StretchId) {
     const section = sections.current.get(id);
@@ -170,7 +260,7 @@ export default function HistoryTimeline({ stretches }: { stretches: TimelineStre
   const order = new Map(stretches.flatMap(({ points }) => points).map(({ id }, i) => [id, i]));
 
   return (
-    <div>
+    <div onClick={closeFromBackground} onKeyDown={closeFromKeyboard}>
       {/* Stays under the site header on a phone, where the line is several
           screens long. The offset is the header's height below lg. */}
       <div className="sticky top-[77px] z-10 -mx-2 flex items-center gap-3 bg-background px-2 py-3 lg:static">
@@ -239,34 +329,30 @@ export default function HistoryTimeline({ stretches }: { stretches: TimelineStre
                     return (
                       <li
                         key={point.id}
-                        className={`relative pb-3 pl-9 lg:grid lg:row-span-3 lg:grid-cols-1 lg:grid-rows-subgrid lg:pb-0 lg:pl-0 ${
-                          open ? "lg:w-[30rem] lg:px-3" : "lg:w-[6.5rem]"
+                        className={`relative pb-3 pl-9 lg:grid lg:row-span-3 lg:grid-cols-1 lg:grid-rows-subgrid lg:pb-0 lg:pl-0 motion-safe:transition-[width] ${GLIDE} ${
+                          open ? "lg:w-[30rem]" : "lg:w-[6.5rem]"
                         }`}
                       >
                         {/* The line, vertical. */}
                         <span aria-hidden="true" className="lg:hidden">
                           <span className={`absolute inset-y-0 left-[7px] w-1.5 ${style.solidBg}`} />
                           <span
-                            className={`absolute left-0 top-4 h-5 w-5 rounded-full border-[3px] border-slate-900 ${
+                            className={`absolute left-0 top-4 h-5 w-5 rounded-full border-[3px] border-slate-900 motion-safe:transition-colors ${GLIDE} ${
                               open ? "bg-slate-900" : "bg-background"
                             }`}
                           />
                         </span>
 
-                        {/* The line, horizontal, with a stem to the card. The
-                            negative margin covers the open point's padding. */}
-                        <span
-                          aria-hidden="true"
-                          className={`relative hidden lg:row-start-2 lg:block ${open ? "lg:-mx-3" : ""}`}
-                        >
+                        {/* The line, horizontal, with a stem to the card. */}
+                        <span aria-hidden="true" className="relative hidden lg:row-start-2 lg:block">
                           <span className={`absolute inset-x-0 top-[29px] h-1.5 ${style.solidBg}`} />
                           <span
-                            className={`absolute left-1/2 h-1/2 w-0.5 -translate-x-1/2 ${above ? "top-0" : "bottom-0"} ${
+                            className={`absolute left-1/2 h-1/2 w-0.5 -translate-x-1/2 motion-safe:transition-colors ${GLIDE} ${above ? "top-0" : "bottom-0"} ${
                               open ? "bg-slate-900" : "bg-slate-300"
                             }`}
                           />
                           <span
-                            className={`absolute left-1/2 top-[22px] h-5 w-5 -translate-x-1/2 rounded-full border-[3px] border-slate-900 ${
+                            className={`absolute left-1/2 top-[22px] h-5 w-5 -translate-x-1/2 rounded-full border-[3px] border-slate-900 motion-safe:transition-colors ${GLIDE} ${
                               open ? "bg-slate-900" : "bg-background"
                             }`}
                           />
@@ -280,15 +366,17 @@ export default function HistoryTimeline({ stretches }: { stretches: TimelineStre
                             if (el) cards.current.set(point.id, el);
                             return () => void cards.current.delete(point.id);
                           }}
-                          className={`scroll-mb-6 scroll-mt-[152px] rounded-2xl border bg-white transition-shadow lg:col-start-1 lg:scroll-mt-24 ${
-                            above ? "lg:row-start-1 lg:origin-bottom lg:self-end" : "lg:row-start-3 lg:origin-top lg:self-start"
+                          className={`rounded-2xl border bg-white motion-safe:transition-[margin,box-shadow,border-color] lg:col-start-1 ${GLIDE} ${
+                            above ? "lg:row-start-1 lg:self-end" : "lg:row-start-3 lg:self-start"
                           } ${
                             open
-                              ? "timeline-enlarge border-slate-900 shadow-lg"
+                              ? "border-slate-900 shadow-lg lg:mx-3"
                               : "border-slate-200 shadow-sm hover:shadow-md lg:-mx-10"
                           }`}
                         >
-                          <div className={`relative ${open ? "p-4 lg:p-5 lg:pb-4" : "p-3"}`}>
+                          <div
+                            className={`relative motion-safe:transition-[padding] ${GLIDE} ${open ? "p-4 lg:p-5 lg:pb-4" : "p-3"}`}
+                          >
                             <h3>
                               {/* after:inset-0 stretches the button over the
                                   whole closed card, or an open one's header. */}
@@ -296,19 +384,19 @@ export default function HistoryTimeline({ stretches }: { stretches: TimelineStre
                                 type="button"
                                 aria-expanded={open}
                                 aria-controls={`point-${point.id}`}
-                                onClick={() => toggle(point.id)}
+                                onClick={() => change(open ? null : point.id)}
                                 className="block w-full cursor-pointer pr-7 text-left outline-none after:absolute after:inset-0 after:rounded-2xl focus-visible:after:outline-3 focus-visible:after:outline-offset-2 focus-visible:after:outline-blue-600"
                               >
                                 <span
-                                  className={`inline-block rounded-full px-2.5 font-serif font-semibold leading-6 ${
+                                  className={`inline-block rounded-full px-2.5 font-serif font-semibold leading-6 motion-safe:transition-[font-size] ${GLIDE} ${
                                     open ? "text-base" : "text-sm"
                                   } ${style.solidBg} ${style.onSolid}`}
                                 >
                                   {point.when}
                                 </span>{" "}
                                 <span
-                                  className={`mt-1.5 block font-semibold text-slate-900 ${
-                                    open ? "font-serif text-xl leading-7 tracking-tight" : "text-sm leading-5"
+                                  className={`mt-1.5 block font-semibold text-slate-900 motion-safe:transition-[font-size,line-height] ${GLIDE} ${
+                                    open ? "text-lg leading-7" : "text-sm leading-5"
                                   }`}
                                 >
                                   {point.title}
@@ -319,8 +407,20 @@ export default function HistoryTimeline({ stretches }: { stretches: TimelineStre
                               {open ? <Minus className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
                             </span>
                           </div>
-                          <div id={`point-${point.id}`} hidden={!open}>
-                            <PointDetail point={point} style={style} />
+                          {/* Opens by growing a grid row from nothing to its
+                              content's height, which unlike height: auto can be
+                              transitioned. inert while closed, so nothing in it
+                              can be tabbed to or read out. */}
+                          <div
+                            id={`point-${point.id}`}
+                            inert={!open}
+                            className={`grid grid-cols-[minmax(0,1fr)] motion-safe:transition-[grid-template-rows,opacity] ${GLIDE} ${
+                              open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                            }`}
+                          >
+                            <div className="min-h-0 overflow-hidden">
+                              <PointDetail point={point} style={style} />
+                            </div>
                           </div>
                         </article>
                       </li>
